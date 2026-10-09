@@ -1,0 +1,289 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Calcpad.Core
+{
+    // Visual worksheet API: evaluates regions one by one and returns raw values,
+    // so a 2D editor can format results itself (Mathcad-style).
+    public sealed class VisualItem
+    {
+        public string Id { get; set; }
+        public string Type { get; set; } = "math";   // math | plot
+        public string Expr { get; set; }
+        public string[] Ys { get; set; }
+        public string X { get; set; }
+        public string XMin { get; set; }
+        public string XMax { get; set; }
+        public int Samples { get; set; } = 200;
+    }
+
+    public sealed class VisualTrace
+    {
+        public double[] X { get; set; }
+        public double[] Y { get; set; }
+        public string XUnit { get; set; }
+        public string YUnit { get; set; }
+        public string Error { get; set; }
+    }
+
+    public sealed class VisualOutput
+    {
+        public string Id { get; set; }
+        public bool Ok { get; set; } = true;
+        public string Error { get; set; }
+        public string Kind { get; set; } = "none";   // none | scalar | vector | matrix | function | plot
+        public int Rows { get; set; }
+        public int Cols { get; set; }
+        public double[] Re { get; set; }
+        public double[] Im { get; set; }
+        public string[] Units { get; set; }
+        public List<VisualTrace> Traces { get; set; }
+    }
+
+    public sealed class VisualSettings
+    {
+        public int Degrees { get; set; } = 1;
+        public bool Complex { get; set; }
+        public string[] Prelude { get; set; }
+    }
+
+    public static class VisualEvaluator
+    {
+        public static List<VisualOutput> Run(IList<VisualItem> items, VisualSettings settings)
+        {
+            var parser = new MathParser(new MathSettings
+            {
+                Decimals = 15,
+                Degrees = settings.Degrees,
+                IsComplex = settings.Complex
+            })
+            {
+                IsCalculation = true,
+                ShowWarnings = false
+            };
+            if (settings.Prelude is not null)
+                foreach (var p in settings.Prelude)
+                    try { parser.Parse(p); parser.Calculate(); } catch { parser.ResetAfterError(); }
+
+            var outputs = new List<VisualOutput>(items.Count);
+            var plotIndex = 0;
+            foreach (var item in items)
+            {
+                var o = new VisualOutput { Id = item.Id };
+                try
+                {
+                    if (item.Type == "plot")
+                        Plot(parser, item, o, ++plotIndex);
+                    else if (!string.IsNullOrWhiteSpace(item.Expr))
+                    {
+                        parser.Parse(item.Expr);
+                        parser.Calculate(true);
+                        parser.Fill(o);
+                    }
+                }
+                catch (Exception e)
+                {
+                    o.Ok = false;
+                    o.Error = e.Message;
+                    parser.ResetAfterError();
+                }
+                outputs.Add(o);
+            }
+            return outputs;
+        }
+
+        private static void Plot(MathParser parser, VisualItem item, VisualOutput o, int index)
+        {
+            o.Kind = "plot";
+            o.Traces = new();
+            var hasLimits = !string.IsNullOrWhiteSpace(item.XMin) && !string.IsNullOrWhiteSpace(item.XMax);
+            foreach (var y in item.Ys ?? [])
+            {
+                var t = new VisualTrace();
+                try
+                {
+                    if (hasLimits && !string.IsNullOrWhiteSpace(item.X))
+                        SampleFunction(parser, item, y, t, index);
+                    else
+                        PairVectors(parser, item, y, t);
+                }
+                catch (Exception e)
+                {
+                    t.Error = e.Message;
+                    parser.ResetAfterError();
+                }
+                o.Traces.Add(t);
+            }
+        }
+
+        // y depends on a free variable x: wrap it in a temporary function so x stays local.
+        private static void SampleFunction(MathParser parser, VisualItem item, string y, VisualTrace t, int index)
+        {
+            var fn = "qPlotFn" + index.ToString(CultureInfo.InvariantCulture);
+            parser.Parse($"{fn}({item.X}) = {y}");
+            parser.Calculate(false);
+            parser.Parse($"qPlotA = {item.XMin}");
+            parser.Calculate(false);
+            parser.Parse($"qPlotB = {item.XMax}");
+            parser.Calculate(false);
+            var n = Math.Clamp(item.Samples, 2, 5000);
+            parser.SetVariable("qPlotN", n - 1);
+            var xs = new double[n];
+            var ys = new double[n];
+            Unit xu = null, yu = null;
+            for (int k = 0; k < n; ++k)
+            {
+                parser.SetVariable("qPlotK", k);
+                parser.Parse("qPlotA + (qPlotB - qPlotA)*qPlotK/qPlotN");
+                parser.Calculate(false);
+                var xv = parser.ScalarResult();
+                xu ??= xv.Units;
+                xs[k] = Convert(xv, xu);
+                try
+                {
+                    parser.Parse($"{fn}(qPlotA + (qPlotB - qPlotA)*qPlotK/qPlotN)");
+                    parser.Calculate(false);
+                    var yv = parser.ScalarResult();
+                    yu ??= yv.Units;
+                    ys[k] = Convert(yv, yu);
+                }
+                catch
+                {
+                    ys[k] = double.NaN;
+                    parser.ResetAfterError();
+                }
+            }
+            t.X = xs; t.Y = ys;
+            t.XUnit = xu?.Text; t.YUnit = yu?.Text;
+        }
+
+        private static void PairVectors(MathParser parser, VisualItem item, string y, VisualTrace t)
+        {
+            parser.Parse(y);
+            parser.Calculate(true);
+            var (yv, yu) = parser.Flatten();
+            double[] xv;
+            string xu = null;
+            if (string.IsNullOrWhiteSpace(item.X))
+            {
+                xv = new double[yv.Length];
+                for (int i = 0; i < xv.Length; ++i) xv[i] = i;
+            }
+            else
+            {
+                parser.Parse(item.X);
+                parser.Calculate(true);
+                (xv, xu) = parser.Flatten();
+            }
+            var n = Math.Min(xv.Length, yv.Length);
+            t.X = xv[..n]; t.Y = yv[..n];
+            t.XUnit = xu; t.YUnit = yu;
+        }
+
+        private static double Convert(IScalarValue v, Unit target)
+        {
+            if (v.Units is null || target is null || ReferenceEquals(v.Units, target))
+                return v.Re;
+            return v.Re * target.ConvertTo(v.Units);
+        }
+    }
+
+    public partial class MathParser
+    {
+        public bool IsFunctionDefinition => _functionDefinitionIndex >= 0;
+
+        internal void ResetAfterError()
+        {
+            _isSolver = 0;
+            IsPlotting = false;
+            ResetStack();
+        }
+
+        internal IScalarValue ScalarResult() => _result as IScalarValue ?? throw new MathParserException("Scalar expected.");
+
+        private static double InUnit(RealValue e, Unit u) =>
+            u is null || e.Units is null || ReferenceEquals(e.Units, u) ? e.D : e.D * u.ConvertTo(e.Units);
+
+        internal (double[] values, string unit) Flatten()
+        {
+            if (_result is IScalarValue s)
+                return ([s.Re], s.Units?.Text);
+            if (_result is Vector v)
+            {
+                var a = new double[v.Length];
+                Unit u = null;
+                for (int i = 0; i < a.Length; ++i)
+                {
+                    var e = v[i];
+                    u ??= e.Units;
+                    a[i] = InUnit(e, u);
+                }
+                return (a, u?.Text);
+            }
+            if (_result is Matrix m)
+            {
+                var a = new double[m.RowCount * m.ColCount];
+                Unit u = null;
+                for (int i = 0, k = 0; i < m.RowCount; ++i)
+                    for (int j = 0; j < m.ColCount; ++j, ++k)
+                    {
+                        var e = m[i, j];
+                        u ??= e.Units;
+                        a[k] = InUnit(e, u);
+                    }
+                return (a, u?.Text);
+            }
+            return ([], null);
+        }
+
+        internal void Fill(VisualOutput o)
+        {
+            if (IsFunctionDefinition)
+            {
+                o.Kind = "function";
+                return;
+            }
+            if (_result is IScalarValue s)
+            {
+                o.Kind = "scalar";
+                o.Rows = o.Cols = 1;
+                o.Re = [s.Re];
+                o.Im = [s.Im];
+                o.Units = [s.Units?.Text];
+            }
+            else if (_result is Vector v)
+            {
+                o.Kind = "vector";
+                o.Rows = v.Length;
+                o.Cols = 1;
+                o.Re = new double[v.Length];
+                o.Im = new double[v.Length];
+                o.Units = new string[v.Length];
+                for (int i = 0; i < v.Length; ++i)
+                {
+                    var e = v[i];
+                    o.Re[i] = e.D;
+                    o.Units[i] = e.Units?.Text;
+                }
+            }
+            else if (_result is Matrix m)
+            {
+                o.Kind = "matrix";
+                o.Rows = m.RowCount;
+                o.Cols = m.ColCount;
+                var n = m.RowCount * m.ColCount;
+                o.Re = new double[n];
+                o.Im = new double[n];
+                o.Units = new string[n];
+                for (int i = 0, k = 0; i < m.RowCount; ++i)
+                    for (int j = 0; j < m.ColCount; ++j, ++k)
+                    {
+                        var e = m[i, j];
+                        o.Re[k] = e.D;
+                        o.Units[k] = e.Units?.Text;
+                    }
+            }
+        }
+    }
+}

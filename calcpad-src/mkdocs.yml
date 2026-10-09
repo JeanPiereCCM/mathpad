@@ -1,0 +1,110 @@
+site_name: CalcpadCE Documentation
+use_directory_urls: false
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  font: false
+  logo: media/logo.svg
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+hooks:
+  - docs/hooks/copy_fonts.py
+  - docs/hooks/math_fix.py
+  - docs/hooks/render_examples.py
+
+nav:
+  - Documentation:
+    - index.md
+    - Fields of Application: fields-of-application.md
+    - Installation: installation.md
+    - Licensing: licensing-and-terms-of-use.md
+    - How It Works: how-it-works.md
+    - Theoretical Background: theoretical-background.md
+    - Writing Math: writing-math.md
+    - Reporting: reporting.md
+    - Programming: programming.md
+    - Results: results.md
+    - Working with Files: working-with-files.md
+    - Expressions: expressions.md
+    - Constants: constants.md
+    - Variables: variables.md
+    - Operators: operators.md
+    - Brackets: brackets.md
+    - Functions: functions.md
+    - Plotting: plotting.md
+    - Numerical Methods: numerical-methods.md
+    - Iterative Procedures: iterative-procedures.md
+    - Units: units.md
+    - Vectors: vectors.md
+    - Matrices: matrices.md
+    - High Performance Functions: high-performance-vectors-and-matrices.md
+  - New Apps and Features (beta):
+    - Selecting a CalcpadCE Deployment: new-selecting-calcpadce-deployment.md
+    - VS Code Extension: new-vscode-extension.md
+    - Desktop App: new-desktop-app.md
+    - The CalcpadCE Editor: new-calcpadce-editor.md
+    - The CalcpadCE Panel: new-calcpad-panel.md
+    - Settings: new-settings.md
+    - Exports: new-exports.md
+    - Includes and File Reads: new-includes.md
+    - Linter and Diagnostics: new-linter.md
+    - UI Mode: new-ui-mode.md
+    - Visibility Directives: new-visibility-directives.md
+    - Parsing Modes: new-parsing-modes.md
+    - Metadata Comments: new-metadata-comments.md
+    - Running the Server: new-web-deployment.md
+    - Migration Guide: migration-guide.md
+  - Quick Reference:
+    - quick-reference.md
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - attr_list
+  - mdx_truly_sane_lists:
+      nested_indent: 2
+  - md_in_html
+  - def_list
+  - admonition
+  - pymdownx.details
+  - pymdownx.highlight:
+      use_pygments: true
+      pygments_lang_class: true
+  - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: math
+          class: arithmatex
+          format: !!python/object/apply:pymdownx.arithmatex.arithmatex_fenced_format
+            kwds:
+              mode: generic
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - javascripts/mathjax/tex-chtml.js
+
+extra_css:
+  - stylesheets/extra.css
+  - stylesheets/calcpad-output.css

@@ -1,0 +1,1134 @@
+// La hoja: páginas A4, regiones (matemáticas, texto, gráfico, imagen), cruz de inserción,
+// selección, arrastre, deshacer y recálculo automático.
+import { newRow, box, rowToJSON, rowFromJSON, isLetter, isDigit } from './model.js';
+import { renderRow, valueNode, unitNode, m } from './render.js';
+import { regionExpr, tr, splitTop } from './translate.js';
+import { MathEditor } from './editor.js';
+import { drawPlot } from './plot.js';
+import { spanishError } from './i18n.js';
+
+export const PAGE = { w: 794, h: 1123, ml: 57, mr: 57, mt: 57, mb: 57, gap: 28 };
+PAGE.cw = PAGE.w - PAGE.ml - PAGE.mr;
+PAGE.ch = PAGE.h - PAGE.mt - PAGE.mb;
+export const GRID = 9.4488;            // 0,25 cm, como Mathcad Prime
+const snap = v => Math.round(v / GRID) * GRID;
+
+let idSeq = 1;
+const newId = () => 'r' + (idSeq++).toString(36) + Math.random().toString(36).slice(2, 6);
+
+export const DEFAULT_SETTINGS = {
+  decimals: 3, expThreshold: 3, trailingZeros: false, zeroThreshold: 15,
+  origin: 0, degrees: 1, autoCalc: true, grid: true
+};
+
+const PLOT_FIELDS = ['ys', 'x', 'xmin', 'xmax', 'ymin', 'ymax'];
+
+export class Sheet {
+  constructor(scroller, bridge, ui) {
+    this.scroller = scroller;
+    this.bridge = bridge;
+    this.ui = ui;
+    this.paper = document.createElement('div');
+    this.paper.id = 'paper';
+    this.pagesEl = document.createElement('div');
+    this.layer = document.createElement('div');
+    this.layer.id = 'layer';
+    this.cross = document.createElement('div');
+    this.cross.id = 'crosshair';
+    this.marquee = document.createElement('div');
+    this.marquee.id = 'marquee';
+    this.paper.append(this.pagesEl, this.layer, this.cross, this.marquee);
+    scroller.append(this.paper);
+    this.zoom = 1;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.bindEvents();
+    this.newDoc();
+  }
+
+  // ---------- documento ----------
+  newDoc() {
+    this.finishEditing();
+    this.regions = [];
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.results = new Map();
+    this.kinds = new Map();
+    this.selected = new Set();
+    this.layer.replaceChildren();
+    this.crosshair = { x: 0, y: 0 };
+    this.undoStack = [];
+    this.redoStack = [];
+    this.snapshot = this.serialize();
+    this.dirty = false;
+    this.layout();
+    this.placeCrosshair();
+    this.requestCalc();
+  }
+
+  serialize() {
+    return JSON.stringify({ format: 'mathpad', version: 1, settings: this.settings, regions: this.regions.map(r => this.regionToJSON(r)) });
+  }
+
+  regionToJSON(r) {
+    const base = { id: r.id, type: r.type, x: +r.x.toFixed(2), y: +r.y.toFixed(2) };
+    if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit), ...(r.style ? { style: r.style } : {}) };
+    if (r.type === 'text') return { ...base, w: r.w, html: r.html };
+    if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
+    if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
+    return base;
+  }
+
+  regionFromJSON(j) {
+    const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0 };
+    if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); r.style = j.style; }
+    if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
+    if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
+    if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
+    return r;
+  }
+
+  load(text, keepHistory = false) {
+    const doc = typeof text === 'string' ? JSON.parse(text) : text;
+    if (doc.format !== 'mathpad') throw new Error('El archivo no es una hoja de MathPad.');
+    this.finishEditing();
+    this.regions = [];
+    this.selected = new Set();
+    this.layer.replaceChildren();
+    this.settings = { ...DEFAULT_SETTINGS, ...doc.settings };
+    this.results = new Map();
+    this.kinds = new Map();
+    for (const j of doc.regions || []) this.addRegion(this.regionFromJSON(j), false);
+    if (!keepHistory) {
+      this.undoStack = [];
+      this.redoStack = [];
+      this.snapshot = this.serialize();
+      this.dirty = false;
+    }
+    this.layout();
+    this.placeCrosshair();
+    this.recalc();
+    this.ui.onSettings?.(this.settings);
+  }
+
+  // Registra un estado para deshacer. Los cambios seguidos en la misma región se agrupan.
+  commit(groupKey) {
+    const now = Date.now();
+    const cur = this.serialize();
+    if (cur === this.snapshot) return;
+    if (!(groupKey && groupKey === this.lastGroup && now - this.lastCommit < 900)) {
+      this.undoStack.push(this.snapshot);
+      if (this.undoStack.length > 300) this.undoStack.shift();
+    }
+    this.redoStack = [];
+    this.snapshot = cur;
+    this.lastGroup = groupKey;
+    this.lastCommit = now;
+    this.setDirty(true);
+  }
+
+  setDirty(d) {
+    this.dirty = d;
+    this.ui.onDirty?.(d);
+  }
+
+  undo() {
+    this.finishEditing(false);
+    this.commit();
+    if (!this.undoStack.length) return;
+    this.redoStack.push(this.snapshot);
+    this.restore(this.undoStack.pop());
+  }
+
+  redo() {
+    this.finishEditing(false);
+    if (!this.redoStack.length) return;
+    this.undoStack.push(this.snapshot);
+    this.restore(this.redoStack.pop());
+  }
+
+  restore(s) {
+    this.snapshot = s;
+    this.lastGroup = null;
+    this.load(s, true);
+    this.setDirty(true);
+  }
+
+  // ---------- coordenadas ----------
+  toScreen(x, y) {
+    const p = Math.max(0, Math.floor(y / PAGE.ch));
+    return { left: PAGE.ml + x, top: p * (PAGE.h + PAGE.gap) + PAGE.mt + (y - p * PAGE.ch) };
+  }
+
+  fromScreen(sx, sy) {
+    const p = Math.max(0, Math.floor(sy / (PAGE.h + PAGE.gap)));
+    const local = Math.min(Math.max(sy - p * (PAGE.h + PAGE.gap) - PAGE.mt, 0), PAGE.ch - 1);
+    return { x: Math.min(Math.max(sx - PAGE.ml, 0), PAGE.cw - 4), y: p * PAGE.ch + local };
+  }
+
+  eventPoint(e) {
+    const b = this.paper.getBoundingClientRect();
+    return { sx: (e.clientX - b.left) / this.zoom, sy: (e.clientY - b.top) / this.zoom };
+  }
+
+  layout() {
+    let maxY = this.crosshair?.y || 0;
+    for (const r of this.regions) maxY = Math.max(maxY, r.y + (r.el?.offsetHeight || 30));
+    const pages = Math.max(1, Math.ceil((maxY + 60) / PAGE.ch));
+    if (this.pageCount !== pages || this.pagesEl.dataset.grid !== String(this.settings.grid)) {
+      this.pagesEl.replaceChildren();
+      for (let i = 0; i < pages; i++) {
+        const p = document.createElement('div');
+        p.className = 'page' + (this.settings.grid ? ' grid' : '');
+        p.style.top = i * (PAGE.h + PAGE.gap) + 'px';
+        const n = document.createElement('div');
+        n.className = 'pnum';
+        n.textContent = `${i + 1}`;
+        p.append(n);
+        this.pagesEl.append(p);
+      }
+      this.pageCount = pages;
+      this.pagesEl.dataset.grid = String(this.settings.grid);
+      this.paper.style.height = pages * (PAGE.h + PAGE.gap) + 'px';
+    }
+    this.ui.onPages?.(pages);
+  }
+
+  // Para imprimir/PDF: páginas pegadas (sin separación) y sin cuadrícula.
+  setPrintMode(on) {
+    PAGE.gap = on ? 0 : 28;
+    this.printing = on;
+    this.pageCount = -1;
+    const grid = this.settings.grid;
+    if (on) this.settings.grid = false;
+    this.layout();
+    this.settings.grid = grid;
+    if (!on) { this.pageCount = -1; this.layout(); }
+    for (const r of this.regions) this.placeRegion(r);
+    this.placeCrosshair();
+  }
+
+  setZoom(z) {
+    this.zoom = Math.min(4, Math.max(0.25, z));
+    this.paper.style.zoom = this.zoom;
+    this.ui.onZoom?.(this.zoom);
+    this.redrawCaret();
+  }
+
+  placeCrosshair() {
+    const s = this.toScreen(this.crosshair.x, this.crosshair.y);
+    this.cross.style.left = s.left + 'px';
+    this.cross.style.top = s.top + 'px';
+    this.cross.style.display = this.editing || this.selected.size ? 'none' : 'block';
+  }
+
+  scrollIntoView(el) {
+    const b = el.getBoundingClientRect(), s = this.scroller.getBoundingClientRect();
+    if (b.bottom > s.bottom - 20) this.scroller.scrollTop += b.bottom - s.bottom + 60;
+    else if (b.top < s.top + 20) this.scroller.scrollTop -= s.top - b.top + 60;
+  }
+
+  // ---------- regiones ----------
+  addRegion(r, edit = true) {
+    r.el = document.createElement('div');
+    r.el.className = 'region ' + r.type;
+    r.el.dataset.id = r.id;
+    this.layer.append(r.el);
+    this.regions.push(r);
+    this.renderRegion(r);
+    this.placeRegion(r);
+    if (edit) this.startEditing(r);
+    return r;
+  }
+
+  placeRegion(r) {
+    const s = this.toScreen(r.x, r.y);
+    r.el.style.left = s.left + 'px';
+    r.el.style.top = s.top + 'px';
+  }
+
+  removeRegion(r) {
+    r.el?.remove();
+    this.regions = this.regions.filter(x => x !== r);
+    this.selected.delete(r);
+    this.results.delete(r.id);
+  }
+
+  regionOf(el) {
+    const e = el?.closest?.('.region');
+    return e ? this.regions.find(r => r.id === e.dataset.id) : null;
+  }
+
+  newMath(x, y) {
+    return this.addRegion({ id: newId(), type: 'math', x, y, root: newRow(), unit: newRow() });
+  }
+
+  newText(x, y, html = '') {
+    return this.addRegion({ id: newId(), type: 'text', x, y, html, w: null });
+  }
+
+  newPlot(x, y) {
+    const f = Object.fromEntries(PLOT_FIELDS.map(k => [k, newRow()]));
+    return this.addRegion({ id: newId(), type: 'plot', x, y, w: 320, h: 210, f });
+  }
+
+  newImage(x, y, src, w, h) {
+    const max = PAGE.cw - x;
+    if (w > max) { h = h * max / w; w = max; }
+    const r = this.addRegion({ id: newId(), type: 'image', x, y, src, w, h }, false);
+    this.commit();
+    this.requestCalc();
+    return r;
+  }
+
+  // ---------- dibujo ----------
+  renderRegion(r) {
+    if (r.type === 'math') this.renderMath(r);
+    else if (r.type === 'text') this.renderText(r);
+    else if (r.type === 'plot') this.renderPlot(r);
+    else if (r.type === 'image') this.renderImage(r);
+  }
+
+  ctx(extra) { return { defined: this.defined || new Set(), ...extra }; }
+
+  renderMath(r) {
+    const editing = this.editing?.region === r;
+    const math = m('math', { class: 'mp' });
+    math.append(renderRow(r.root, this.ctx()));
+    const it = r.root.items;
+    const isEval = it.length && it[it.length - 1].k === 'op' && it[it.length - 1].v === '=';
+    const out = this.results.get(r.id);
+    r.unit.el = null;
+    if (isEval) {
+      const hasUnit = r.unit.items.length > 0;
+      if (out?.ok && out.kind !== 'function') math.append(valueNode(out, this.settings, !hasUnit));
+      else if (out && !out.ok) math.append(m('mi', { class: 'ph', mathvariant: 'normal' }, '?'));
+      if (hasUnit || editing) {
+        const u = renderRow(r.unit, { units: true });
+        u.classList.add('unitrow', 'gap');
+        if (!hasUnit) u.classList.add('empty');
+        math.append(u);
+      }
+    }
+    const err = out && !out.ok;
+    r.el.classList.toggle('err', !!err);
+    let msg = r.el.querySelector('.errmsg');
+    const wrap = document.createElement('div');
+    wrap.className = 'mwrap';
+    wrap.append(math);
+    r.el.replaceChildren(wrap);
+    if (err) {
+      msg = document.createElement('div');
+      msg.className = 'errmsg';
+      msg.textContent = spanishError(out.error);
+      r.el.append(msg);
+    }
+    if (editing && this.editing.editor) this.redrawCaret();
+  }
+
+  renderText(r) {
+    if (this.editing?.region === r) return;
+    const d = document.createElement('div');
+    d.className = 'tx';
+    d.innerHTML = r.html || '';
+    if (r.w) d.style.width = r.w + 'px';
+    d.style.maxWidth = (PAGE.cw - r.x) + 'px';
+    r.el.replaceChildren(d);
+  }
+
+  renderImage(r) {
+    const img = document.createElement('img');
+    img.src = r.src;
+    img.style.width = r.w + 'px';
+    img.style.height = r.h + 'px';
+    img.draggable = false;
+    const h = document.createElement('div');
+    h.className = 'resize';
+    r.el.replaceChildren(img, h);
+  }
+
+  renderPlot(r) {
+    const editingField = this.editing?.region?.owner === r ? this.editing.region.field : null;
+    const active = this.selected.has(r) || this.editing?.region?.owner === r;
+    const field = (k, cls) => {
+      const row = r.f[k];
+      const d = document.createElement('div');
+      d.className = 'pf ' + cls + (row.items.length ? '' : ' empty');
+      d.dataset.field = k;
+      if (row.items.length || active) {
+        const mm = m('math', { class: 'mp' }, renderRow(row, this.ctx()));
+        d.append(mm);
+      }
+      return d;
+    };
+    const grid = document.createElement('div');
+    grid.className = 'plotgrid';
+    const left = document.createElement('div');
+    left.className = 'pleft';
+    left.append(field('ymax', 'lim'), field('ys', 'axis'), field('ymin', 'lim'));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('psvg');
+    const bottom = document.createElement('div');
+    bottom.className = 'pbottom';
+    bottom.append(field('xmin', 'lim'), field('x', 'axis'), field('xmax', 'lim'));
+    const corner = document.createElement('div');
+    grid.append(left, svg, corner, bottom);
+    const h = document.createElement('div');
+    h.className = 'resize';
+    r.el.replaceChildren(grid, h);
+    const out = this.results.get(r.id);
+    const lim = this.plotLimits(r);
+    drawPlot(svg, r.w, r.h, out, lim);
+    if (editingField) {
+      this.editing.fieldEl = r.el.querySelector(`[data-field="${editingField}"]`);
+      this.redrawCaret();
+    }
+  }
+
+  plotLimits(r) {
+    const out = this.results.get(r.id);
+    const num = k => {
+      const v = out?.limits?.[k];
+      return v === undefined || v === null || !isFinite(v) ? undefined : v;
+    };
+    return { xmin: num('xmin'), xmax: num('xmax'), ymin: num('ymin'), ymax: num('ymax'), sampled: out?.sampled };
+  }
+
+  // ---------- edición ----------
+  startEditing(r, point) {
+    if (this.editing?.region === r) return;
+    this.finishEditing();
+    this.selected.clear();
+    this.refreshSelection();
+    if (r.type === 'math') {
+      const editor = new MathEditor(this, r);
+      this.editing = { region: r, editor };
+      r.el.classList.add('editing');
+      this.renderMath(r);
+      if (point) editor.clickAt(point.x, point.y);
+      this.redrawCaret();
+    } else if (r.type === 'text') {
+      this.editing = { region: r, text: true };
+      r.el.classList.add('editing');
+      const d = document.createElement('div');
+      d.className = 'tx';
+      d.contentEditable = 'true';
+      d.spellcheck = true;
+      d.innerHTML = r.html || '';
+      d.style.maxWidth = (PAGE.cw - r.x) + 'px';
+      if (r.w) d.style.width = r.w + 'px';
+      r.el.replaceChildren(d);
+      d.focus();
+      placeCaret(d, point);
+      d.addEventListener('input', () => { r.html = d.innerHTML; this.commit(r.id); this.layout(); });
+    } else if (r.type === 'plot') {
+      this.selected.add(r);
+      this.refreshSelection();
+      this.renderPlot(r);
+      const fieldEl = point ? document.elementsFromPoint(point.x, point.y).find(e => e.dataset?.field) : null;
+      this.editPlotField(r, fieldEl?.dataset.field || 'ys', point);
+    } else {
+      this.selected.add(r);
+      this.refreshSelection();
+    }
+    this.placeCrosshair();
+    this.ui.onContext?.(this.contextKind());
+  }
+
+  editPlotField(r, field, point) {
+    if (this.editing?.editor) this.editing.editor = null;
+    const pseudo = { id: r.id + ':' + field, root: r.f[field], unit: newRow(), owner: r, field };
+    const editor = new MathEditor(this, pseudo);
+    this.editing = { region: pseudo, editor, plot: r };
+    r.el.classList.add('editing');
+    this.renderPlot(r);
+    if (point) editor.clickAt(point.x, point.y);
+    this.redrawCaret();
+  }
+
+  finishEditing(moveBelow = false) {
+    const ed = this.editing;
+    if (!ed) return;
+    this.editing = null;
+    this.hideCaret();
+    const r = ed.plot || ed.region;
+    r.el?.classList.remove('editing');
+    if (ed.text) {
+      const d = r.el.querySelector('.tx');
+      r.html = cleanHtml(d?.innerHTML || '');
+      if (!d?.textContent.trim() && !r.html.includes('<img')) { this.removeRegion(r); this.commit(); this.layout(); return; }
+      this.renderText(r);
+    } else if (r.type === 'math') {
+      if (!r.root.items.length) { this.removeRegion(r); this.commit(); this.requestCalc(); this.layout(); return; }
+      this.renderMath(r);
+    } else if (r.type === 'plot') {
+      this.selected.delete(r);
+      this.renderPlot(r);
+      this.refreshSelection();
+    }
+    this.commit();
+    if (moveBelow) {
+      const h = r.el.offsetHeight;
+      this.crosshair = { x: r.x, y: snap(r.y + h + GRID) };
+      this.placeCrosshair();
+      this.scrollIntoView(this.cross);
+    }
+    this.placeCrosshair();
+    this.layout();
+    this.ui.onContext?.(this.contextKind());
+  }
+
+  contextKind() {
+    if (this.editing?.text) return 'text';
+    if (this.editing?.plot) return 'plot';
+    if (this.editing?.editor) return 'math';
+    return 'none';
+  }
+
+  // Llamado por el editor después de cada cambio.
+  mathChanged(region) {
+    if (region.owner) this.renderPlot(region.owner);
+    else this.renderMath(region);
+    this.commit(region.owner?.id || region.id);
+    this.requestCalc();
+    this.layout();
+  }
+
+  hideCaret() {
+    this.caretEl?.remove();
+    this.ulineEl?.remove();
+    this.caretEl = this.ulineEl = null;
+  }
+
+  redrawCaret() {
+    const ed = this.editing?.editor;
+    if (!ed) return this.hideCaret();
+    const host = this.editing.plot ? this.editing.plot.el : this.editing.region.el;
+    if (!this.caretEl) {
+      this.caretEl = document.createElement('div');
+      this.caretEl.className = 'caret';
+      this.ulineEl = document.createElement('div');
+      this.ulineEl.className = 'uline';
+    }
+    if (this.caretEl.parentNode !== host) host.append(this.caretEl, this.ulineEl);
+    const g = ed.caretGeometry();
+    const hb = host.getBoundingClientRect();
+    const z = this.zoom;
+    const X = v => (v - hb.left) / z, Y = v => (v - hb.top) / z;
+    const top = Y(g.top), bottom = Y(g.bottom);
+    Object.assign(this.caretEl.style, { left: X(g.x) + 'px', top: top + 'px', height: Math.max(12, bottom - top) + 'px' });
+    const ul = X(g.left), ur = X(g.right);
+    Object.assign(this.ulineEl.style, { left: Math.min(ul, X(g.x)) + 'px', top: bottom + 1 + 'px', width: Math.max(Math.abs(ur - ul), 6) + 'px' });
+    this.ulineEl.classList.toggle('selected', !!g.selected);
+    this.caretEl.classList.remove('blink');
+    void this.caretEl.offsetWidth;
+    this.caretEl.classList.add('blink');
+  }
+
+  // ---------- selección de regiones ----------
+  refreshSelection() {
+    for (const r of this.regions) r.el.classList.toggle('sel', this.selected.has(r));
+    this.placeCrosshair();
+  }
+
+  selectAll() {
+    this.finishEditing();
+    this.selected = new Set(this.regions);
+    this.refreshSelection();
+  }
+
+  deleteSelected() {
+    if (!this.selected.size) return;
+    for (const r of [...this.selected]) this.removeRegion(r);
+    this.selected.clear();
+    this.commit();
+    this.refreshSelection();
+    this.requestCalc();
+    this.layout();
+  }
+
+  copySelected(cut) {
+    if (!this.selected.size) return false;
+    const regs = [...this.selected];
+    const minX = Math.min(...regs.map(r => r.x)), minY = Math.min(...regs.map(r => r.y));
+    this.regionClipboard = regs.map(r => ({ ...this.regionToJSON(r), x: r.x - minX, y: r.y - minY, id: undefined }));
+    try { navigator.clipboard?.writeText(regs.map(r => this.regionText(r)).join('\n')); this.lastCopiedText = null; } catch { }
+    if (cut) this.deleteSelected();
+    return true;
+  }
+
+  pasteRegions() {
+    if (!this.regionClipboard?.length) return false;
+    this.finishEditing();
+    this.selected.clear();
+    for (const j of this.regionClipboard) {
+      const r = this.addRegion(this.regionFromJSON({ ...j, id: newId(), x: this.crosshair.x + j.x, y: this.crosshair.y + j.y }), false);
+      this.selected.add(r);
+    }
+    this.refreshSelection();
+    this.commit();
+    this.requestCalc();
+    this.layout();
+    return true;
+  }
+
+  regionText(r) {
+    if (r.type === 'math') return this.atomsToText(r.root.items);
+    if (r.type === 'text') { const d = document.createElement('div'); d.innerHTML = r.html; return d.textContent; }
+    return '';
+  }
+
+  atomsToText(atoms) {
+    try { return tr(atoms, this.calcCtx()); } catch { return ''; }
+  }
+
+  // Inserta o quita espacio vertical debajo de la cruz.
+  shiftBelow(dy) {
+    const y0 = this.crosshair.y;
+    if (dy < 0) {
+      const blockers = this.regions.filter(r => r.y >= y0 + dy && r.y < y0 + 0.5);
+      if (blockers.length) return;
+    }
+    for (const r of this.regions) if (r.y >= y0) { r.y = Math.max(0, r.y + dy); this.placeRegion(r); }
+    this.commit();
+    this.requestCalc();
+    this.layout();
+  }
+
+  // ---------- cálculo ----------
+  calcCtx() {
+    return { origin: this.settings.origin, kinds: this.kinds, defined: this.defined || new Set() };
+  }
+
+  definedNames() {
+    const set = new Set();
+    for (const r of this.regions) {
+      if (r.type !== 'math') continue;
+      const it = r.root.items;
+      const k = it.findIndex(a => a.k === 'op' && a.v === ':=');
+      if (k <= 0) continue;
+      let name = '';
+      try { name = tr(it.slice(0, k), { origin: 0 }); } catch { continue; }
+      const base = name.split('(')[0].trim();
+      set.add(base);
+      if (name.includes('(')) {
+        const args = name.slice(name.indexOf('(') + 1, name.lastIndexOf(')')).split(';').map(s => s.trim());
+        args.forEach(a => set.add(a));
+      }
+    }
+    return set;
+  }
+
+  requestCalc(delay = 90) {
+    if (!this.settings.autoCalc) return;
+    clearTimeout(this.calcTimer);
+    this.calcTimer = setTimeout(() => this.recalc(), delay);
+  }
+
+  async recalc(pass = 0) {
+    const seq = ++this.calcSeq || (this.calcSeq = 1);
+    this.defined = this.definedNames();
+    const ctx = this.calcCtx();
+    const ordered = this.regions.filter(r => r.type === 'math' || r.type === 'plot')
+      .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+    const items = [];
+    const defs = new Map();
+    for (const r of ordered) {
+      try {
+        if (r.type === 'math') {
+          const t = regionExpr(r, ctx);
+          if (!t) continue;
+          if (t.define) defs.set(r.id, t.name.split('(')[0].trim());
+          items.push({ id: r.id, type: 'math', expr: t.expr });
+        } else {
+          const p = this.plotItem(r, ctx);
+          if (p) items.push(p);
+        }
+      } catch (e) {
+        items.push({ id: r.id, type: 'math', expr: '?' });
+      }
+    }
+    this.ui.onCalc?.('busy');
+    let outs;
+    try {
+      outs = await this.bridge.calc({ settings: { degrees: this.settings.degrees, prelude: ['g = 9.80665m/s^2'] }, items });
+    } catch (e) {
+      this.ui.onCalc?.('error', String(e.message || e));
+      return;
+    }
+    if (seq !== this.calcSeq) return;
+    const prev = this.results;
+    this.results = new Map(outs.map(o => [o.id, o]));
+    for (const p of items) if (p.type === 'plot') this.results.get(p.id).limits = p.limits, this.results.get(p.id).sampled = p.sampled;
+    const kinds = new Map();
+    for (const [id, name] of defs) { const o = this.results.get(id); if (o?.ok) kinds.set(name, o.kind); }
+    const kindsChanged = [...kinds].some(([k, v]) => this.kinds.get(k) !== v);
+    this.kinds = kinds;
+    if (kindsChanged && pass < 1) return this.recalc(pass + 1);
+    for (const r of this.regions) {
+      if (r.type !== 'math' && r.type !== 'plot') continue;
+      const a = JSON.stringify(prev.get(r.id) ?? null), b = JSON.stringify(this.results.get(r.id) ?? null);
+      if (a !== b || r.renderedDefined !== this.definedKey()) {
+        r.renderedDefined = this.definedKey();
+        if (this.editing?.plot === r) this.renderPlot(r);
+        else this.renderRegion(r);
+      }
+    }
+    const errors = outs.filter(o => !o.ok).length + outs.filter(o => o.traces?.some(t => t.error)).length;
+    this.ui.onCalc?.(errors ? 'errors' : 'ok', errors);
+    this.layout();
+  }
+
+  definedKey() { return [...(this.defined || [])].join('|'); }
+
+  plotItem(r, ctx) {
+    const ys = splitTop(r.f.ys.items).filter(p => p.length).map(p => tr(p, ctx));
+    if (!ys.length) return null;
+    const x = r.f.x.items.length ? tr(r.f.x.items, ctx) : '';
+    const val = k => r.f[k].items.length ? tr(r.f[k].items, ctx) : '';
+    const num = s => { const v = parseFloat(s.replace(/[−–]/g, '-')); return /^-?[\d.]+(e-?\d+)?$/i.test(s.trim()) ? v : undefined; };
+    const limits = { xmin: num(val('xmin')), xmax: num(val('xmax')), ymin: num(val('ymin')), ymax: num(val('ymax')) };
+    const free = x && /^[\p{L}][\p{L}\d_′]*$/u.test(x) && !this.defined.has(x);
+    if (free) {
+      const xmin = val('xmin') || '-10', xmax = val('xmax') || '10';
+      return { id: r.id, type: 'plot', ys, x, xMin: xmin, xMax: xmax, samples: Math.max(80, Math.round(r.w * 1.5)), limits, sampled: true };
+    }
+    return { id: r.id, type: 'plot', ys, x, limits };
+  }
+
+  // ---------- eventos ----------
+  bindEvents() {
+    this.paper.addEventListener('mousedown', e => this.onMouseDown(e));
+    this.paper.addEventListener('dblclick', e => {
+      const r = this.regionOf(e.target);
+      if (r?.type === 'text' && this.editing?.region !== r) this.startEditing(r, { x: e.clientX, y: e.clientY });
+    });
+    this.scroller.addEventListener('wheel', e => {
+      if (e.ctrlKey) { e.preventDefault(); this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); }
+    }, { passive: false });
+  }
+
+  onMouseDown(e) {
+    if (e.button !== 0) return;
+    const pt = this.eventPoint(e);
+    const r = this.regionOf(e.target);
+    const resize = e.target.classList?.contains('resize');
+    if (resize && r) return this.startResize(e, r, pt);
+
+    if (r && this.editing?.region === r && r.type === 'math') {
+      e.preventDefault();
+      this.editing.editor.clickAt(e.clientX, e.clientY);
+      this.editing.editor.sel = null;
+      this.redrawCaret();
+      return;
+    }
+    if (r && this.editing?.text && this.editing.region === r) return;
+    if (r && this.editing?.plot === r) {
+      const f = e.target.closest?.('[data-field]');
+      if (f) {
+        e.preventDefault();
+        if (this.editing.region.field === f.dataset.field) this.editing.editor.clickAt(e.clientX, e.clientY), this.redrawCaret();
+        else this.editPlotField(r, f.dataset.field, { x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
+    e.preventDefault();
+    if (r) {
+      if (e.shiftKey || e.ctrlKey) {
+        this.finishEditing();
+        this.selected.has(r) ? this.selected.delete(r) : this.selected.add(r);
+        this.refreshSelection();
+        return;
+      }
+      const group = this.selected.has(r) && this.selected.size > 1 ? [...this.selected] : [r];
+      this.dragRegions(e, group, pt, () => this.startEditing(r, { x: e.clientX, y: e.clientY }));
+      return;
+    }
+    this.finishEditing();
+    this.selected.clear();
+    this.refreshSelection();
+    this.startMarquee(e, pt);
+  }
+
+  dragRegions(e, group, start, onClick) {
+    const orig = group.map(r => ({ r, x: r.x, y: r.y, s: this.toScreen(r.x, r.y) }));
+    let moved = false;
+    const move = ev => {
+      const p = this.eventPoint(ev);
+      const dx = p.sx - start.sx, dy = p.sy - start.sy;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) { moved = true; if (this.editing && !group.includes(this.editing.region)) this.finishEditing(); document.body.classList.add('dragging'); }
+      for (const o of orig) {
+        const c = this.fromScreen(o.s.left + dx, o.s.top + dy);
+        o.r.x = snap(c.x); o.r.y = snap(c.y);
+        this.placeRegion(o.r);
+      }
+      if (this.editing) this.redrawCaret();
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      document.body.classList.remove('dragging');
+      if (moved) { this.commit(); this.requestCalc(); this.layout(); }
+      else onClick?.();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  startResize(e, r, start) {
+    e.preventDefault();
+    const w0 = r.w, h0 = r.h;
+    const move = ev => {
+      const p = this.eventPoint(ev);
+      r.w = Math.max(60, Math.round(w0 + p.sx - start.sx));
+      r.h = Math.max(40, Math.round(h0 + p.sy - start.sy));
+      if (r.type === 'image' && !ev.shiftKey) r.h = Math.round(r.w * h0 / w0);
+      this.renderRegion(r);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      this.commit();
+      this.requestCalc();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  startMarquee(e, start) {
+    let moved = false;
+    const mq = this.marquee;
+    const move = ev => {
+      const p = this.eventPoint(ev);
+      if (!moved && Math.hypot(p.sx - start.sx, p.sy - start.sy) < 4) return;
+      moved = true;
+      const l = Math.min(p.sx, start.sx), t = Math.min(p.sy, start.sy);
+      const w = Math.abs(p.sx - start.sx), h = Math.abs(p.sy - start.sy);
+      Object.assign(mq.style, { display: 'block', left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+      this.selected = new Set(this.regions.filter(r => {
+        const x = r.el.offsetLeft, y = r.el.offsetTop, rw = r.el.offsetWidth, rh = r.el.offsetHeight;
+        return x < l + w && x + rw > l && y < t + h && y + rh > t;
+      }));
+      this.refreshSelection();
+      this.cross.style.display = 'none';
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      mq.style.display = 'none';
+      if (!moved) {
+        const c = this.fromScreen(start.sx, start.sy);
+        this.crosshair = { x: snap(c.x), y: snap(c.y) };
+        this.placeCrosshair();
+      }
+      this.ui.onContext?.(this.contextKind());
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  // ---------- teclado ----------
+  onKeyDown(e) {
+    const k = e.key;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (this.editing?.text) {
+      if (k === 'Escape') { e.preventDefault(); this.finishEditing(); }
+      return;
+    }
+    if (this.editing?.editor) return this.mathKey(e);
+    if (this.selected.size) {
+      if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return this.deleteSelected(); }
+      if (k === 'Escape') { this.selected.clear(); this.refreshSelection(); return; }
+      if (k.startsWith('Arrow')) {
+        e.preventDefault();
+        const d = (e.shiftKey ? 4 : 1) * GRID;
+        for (const r of this.selected) {
+          if (k === 'ArrowLeft') r.x = Math.max(0, r.x - d);
+          if (k === 'ArrowRight') r.x = Math.min(PAGE.cw - 10, r.x + d);
+          if (k === 'ArrowUp') r.y = Math.max(0, r.y - d);
+          if (k === 'ArrowDown') r.y += d;
+          this.placeRegion(r);
+        }
+        this.commit('nudge');
+        this.requestCalc();
+        return;
+      }
+      if (k === 'Enter' && this.selected.size === 1) { e.preventDefault(); return this.startEditing([...this.selected][0]); }
+      if (!ctrl && k.length === 1) { this.selected.clear(); this.refreshSelection(); }
+      else return;
+    }
+    // modo cruz
+    const c = this.crosshair;
+    if (k.startsWith('Arrow') && !ctrl) {
+      e.preventDefault();
+      const d = GRID * (e.shiftKey ? 4 : 2);
+      if (k === 'ArrowLeft') c.x = Math.max(0, c.x - d);
+      if (k === 'ArrowRight') c.x = Math.min(PAGE.cw - 10, c.x + d);
+      if (k === 'ArrowUp') c.y = Math.max(0, c.y - d);
+      if (k === 'ArrowDown') c.y += d;
+      c.x = snap(c.x); c.y = snap(c.y);
+      this.placeCrosshair();
+      this.scrollIntoView(this.cross);
+      this.layout();
+      return;
+    }
+    if (k === 'Enter' && ctrl) { e.preventDefault(); return this.shiftBelow(GRID * 2); }
+    if (k === 'Backspace' && ctrl) { e.preventDefault(); return this.shiftBelow(-GRID * 2); }
+    if (k === 'Enter') { e.preventDefault(); c.y = snap(c.y + GRID * 3); this.placeCrosshair(); this.layout(); this.scrollIntoView(this.cross); return; }
+    if (ctrl && !e.altKey) {
+      const kl = k.toLowerCase();
+      if (kl === 't') { e.preventDefault(); return this.newText(c.x, c.y); }
+      if (kl === 'm') { e.preventDefault(); this.newMath(c.x, c.y); return this.ui.matrixDialog?.(); }
+      return;
+    }
+    if (k === '"') { e.preventDefault(); return this.newText(c.x, c.y); }
+    if (k === '@') { e.preventDefault(); return this.newPlot(c.x, c.y); }
+    if (k.length === 1 && k !== ' ') {
+      e.preventDefault();
+      this.newMath(c.x, c.y);
+      return this.mathKey(e);
+    }
+  }
+
+  mathKey(e) {
+    const ed = this.editing.editor;
+    const k = e.key;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const alt = e.altKey;
+    const printable = k.length === 1 && (!ctrl || alt);
+    const consume = () => e.preventDefault();
+
+    if (ctrl && !alt && !printable) {
+      if (k === 'Enter') { consume(); return ed.matrixOp(e.shiftKey ? 'addCol' : 'addRow') || this.finishEditing(true); }
+      return;
+    }
+    if (ctrl && !alt) {
+      const kl = k.toLowerCase();
+      const code = e.code;
+      if (e.shiftKey && code === 'Digit4') { consume(); return ed.insertBox('sum'); }
+      if (e.shiftKey && code === 'Digit3') { consume(); return ed.insertBox('prod'); }
+      if (e.shiftKey && kl === 'p') { consume(); return ed.insertProgram(); }
+      if (e.shiftKey && kl === 'i') { consume(); return ed.insertBox('int'); }
+      if (e.shiftKey && kl === 'd') { consume(); return ed.insertBox('der'); }
+      switch (kl) {
+        case 'g': consume(); return ed.greek();
+        case 'm': consume(); return this.ui.matrixDialog?.();
+        case '=': consume(); return ed.insertOp('≡');
+        case '9': consume(); return ed.insertOp('≤');
+        case '0': consume(); return ed.insertOp('≥');
+        case '3': consume(); return ed.insertOp('≠');
+        case '8': consume(); return ed.insertOp('×');
+        case '6': consume(); return ed.wrap('sup');
+        case '-': consume(); return ed.literalSubscript();
+        case '\\': consume(); return ed.wrap('root');
+        case '/': consume(); return ed.insertOp('/');
+        case 'c': if (ed.copy(false)) consume(); return;
+        case 'x': if (ed.copy(true)) consume(); return;
+        case 'v': consume(); return this.pasteInto(ed);
+        case 'a': consume(); ed.set(ed.root, ed.root.items.length, ed.root.items.length ? { s: 0, e: ed.root.items.length, kind: 'select' } : null); return this.redrawCaret();
+      }
+      return;
+    }
+    switch (k) {
+      case 'Escape': consume(); return this.finishEditing();
+      case 'Enter':
+        consume();
+        if (ed.addProgramLine()) return;
+        return this.finishEditing(true);
+      case 'Tab': consume(); return ed.nextPlaceholder(e.shiftKey ? -1 : 1);
+      case 'Backspace': consume(); return this.mathBackspace(ed);
+      case 'Delete': consume(); return ed.del();
+      case 'ArrowLeft': consume(); return ed.left(e.shiftKey);
+      case 'ArrowRight': consume(); return ed.right(e.shiftKey);
+      case 'ArrowUp': consume(); if (!ed.vertical(-1) && this.editing.plot) this.cyclePlotField(-1); return;
+      case 'ArrowDown': consume(); if (!ed.vertical(1) && this.editing.plot) this.cyclePlotField(1); return;
+      case 'Home': consume(); return ed.home();
+      case 'End': consume(); return ed.end();
+      case 'Dead':
+        if (e.code === 'BracketLeft' && e.shiftKey) { consume(); return ed.wrap('sup'); }
+        return;
+    }
+    if (!printable) return;
+    consume();
+    if (this.editing.plot && k === ',' && ed.row === ed.root && ed.region.field !== 'ys') return;
+    switch (k) {
+      case ' ': return this.mathSpace(ed);
+      case ':': return ed.insertOp(':=');
+      case '=': return this.editing.plot ? null : ed.evaluate();
+      case '+': return ed.insertOp('+');
+      case '-': return ed.insertOp('−');
+      case '*': return ed.insertOp('·');
+      case '<': return ed.insertOp('<');
+      case '>': return ed.insertOp('>');
+      case ',': return ed.insertOp(',');
+      case '!': return ed.insertOp('!');
+      case ';': return ed.insertOp('..');
+      case '{': return ed.insertOp('←');
+      case '/': return ed.wrap('frac');
+      case '^': return ed.wrap('sup');
+      case '\\': return ed.wrap('sqrt');
+      case '(': { if (ed.sel) return ed.wrap('paren'); const b = makeBox('paren'); return ed.insertAtoms([b], b.rows.a); }
+      case ')': return this.closeParen(ed);
+      case '|': { if (ed.sel) return ed.wrap('abs'); const b = makeBox('abs'); return ed.insertAtoms([b], b.rows.a); }
+      case '[': return ed.wrap('idx');
+      case ']': return this.closeParen(ed, 'idx');
+      case '\'': return isLetterBefore(ed) ? ed.insertChar('′') : ed.wrap('paren');
+      case '.': case '_': return isLetterBefore(ed) ? ed.literalSubscript() : ed.insertChar(k === '.' ? '.' : '_');
+      case '&': return ed.insertBox('int');
+      case '?': return ed.insertBox('der');
+      case '$': return ed.insertBox('sum');
+      case '#': return ed.insertBox('prod');
+      case '"': return this.convertTo('text');
+      case '@': return this.convertTo('plot');
+    }
+    if (k === '`' || k === '´' || k === '¨') return;
+    return ed.insertChar(k);
+  }
+
+  pasteInto(ed) {
+    navigator.clipboard?.readText?.().then(t => ed.paste(t)).catch(() => ed.paste(''));
+  }
+
+  closeParen(ed, kind = 'paren') {
+    let r = ed.row;
+    while (r && r.parent) {
+      if (r.parent.k === kind || (kind === 'paren' && r.parent.k === 'abs')) {
+        const c = r.parent;
+        ed.set(c.parent, c.parent.items.indexOf(c) + 1);
+        return this.redrawCaret();
+      }
+      r = r.parent.parent;
+    }
+  }
+
+  mathBackspace(ed) {
+    if (!ed.root.items.length && !this.editing.plot) {
+      const r = this.editing.region;
+      this.finishEditing();
+      this.crosshair = { x: r.x, y: r.y };
+      this.placeCrosshair();
+      return;
+    }
+    ed.backspace();
+  }
+
+  // Una sola palabra + espacio = región de texto (como en Mathcad Prime).
+  mathSpace(ed) {
+    const it = ed.root.items;
+    if (!this.editing.plot && ed.row === ed.root && it.length >= 2 && it.every(a => a.k === 'ch' && isLetter(a.v)) && !ed.sel) {
+      const word = it.map(a => a.v).join('');
+      return this.convertTo('text', word + '&nbsp;');
+    }
+    ed.expand();
+  }
+
+  convertTo(type, html = '') {
+    const r = this.editing?.region;
+    if (!r || r.owner) return;
+    if (r.root.items.length && type !== 'text') return;
+    const { x, y } = r;
+    this.editing = null;
+    this.hideCaret();
+    this.removeRegion(r);
+    if (type === 'text') this.newText(x, y, html);
+    else this.newPlot(x, y);
+  }
+
+  cyclePlotField(dir) {
+    const order = ['ymax', 'ys', 'ymin', 'xmin', 'x', 'xmax'];
+    const cur = this.editing.region.field;
+    const next = order[(order.indexOf(cur) + dir + order.length) % order.length];
+    this.editPlotField(this.editing.plot, next);
+  }
+
+  // ---------- comandos de la cinta ----------
+  ensureMath() {
+    if (this.editing?.editor) return this.editing.editor;
+    if (this.selected.size) { this.selected.clear(); this.refreshSelection(); }
+    this.newMath(this.crosshair.x, this.crosshair.y);
+    return this.editing.editor;
+  }
+
+  command(name, ...args) {
+    const ed = () => this.ensureMath();
+    switch (name) {
+      case 'text': this.finishEditing(); return this.newText(this.crosshair.x, this.crosshair.y);
+      case 'math': this.finishEditing(); return this.newMath(this.crosshair.x, this.crosshair.y);
+      case 'plot': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y);
+      case 'op': return ed().insertOp(args[0]);
+      case 'wrap': return ed().wrap(args[0]);
+      case 'box': return ed().insertBox(args[0]);
+      case 'char': return ed().insertChar(args[0]);
+      case 'chars': { const e = ed(); for (const c of args[0]) e.insertChar(c); return; }
+      case 'eval': return ed().evaluate();
+      case 'define': return ed().insertOp(':=');
+      case 'matrix': return ed().insertMatrix(args[0], args[1]);
+      case 'matrixOp': return this.editing?.editor?.matrixOp(args[0]);
+      case 'program': return ed().insertProgram();
+      case 'keyword': return ed().insertKeyword(args[0]);
+      case 'line': return this.editing?.editor?.addProgramLine();
+      case 'func': {
+        const e = ed();
+        for (const c of args[0]) e.insertChar(c);
+        e.insertAtoms([makeBox('paren')]);
+        const p = e.items[e.pos - 1];
+        e.set(p.rows.a, 0);
+        const n = args[1] || 1;
+        for (let i = 1; i < n; i++) { e.insertOp(','); }
+        e.set(p.rows.a, 0);
+        return this.redrawCaret();
+      }
+      case 'unit': {
+        const e = ed();
+        if (e.row === e.region.unit) { e.row.items.length = 0; e.pos = 0; }
+        for (const c of args[0]) e.insertChar(c);
+        return;
+      }
+    }
+  }
+
+  // ---------- exportar ----------
+  toCalcpad() {
+    const ctx = this.calcCtx();
+    const lines = ['"' + (this.ui.title?.() || 'Hoja'), ''];
+    const ordered = this.regions.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
+    for (const r of ordered) {
+      if (r.type === 'text') {
+        const d = document.createElement('div');
+        d.innerHTML = r.html;
+        for (const l of d.innerText.split('\n')) if (l.trim()) lines.push("'" + l.replace(/'/g, '’'));
+      } else if (r.type === 'math') {
+        const t = regionExpr(r, ctx);
+        if (t) lines.push(t.expr);
+      } else if (r.type === 'plot') {
+        const p = this.plotItem(r, ctx);
+        if (p?.xMin) lines.push(`$Plot{${p.ys[0]} @ ${p.x} = ${p.xMin} : ${p.xMax}}`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+}
+
+const makeBox = kind => box(kind);
+
+function isLetterBefore(ed) {
+  const a = ed.items[ed.pos - 1];
+  return a && a.k === 'ch' && (isLetter(a.v) || isDigit(a.v) && ed.items.slice(0, ed.pos).some(x => x.k === 'ch' && isLetter(x.v)));
+}
+
+function placeCaret(el, point) {
+  const sel = window.getSelection();
+  let range = null;
+  if (point && document.caretRangeFromPoint) range = document.caretRangeFromPoint(point.x, point.y);
+  if (!range || !el.contains(range.startContainer)) {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function cleanHtml(html) {
+  return html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/ on\w+="[^"]*"/gi, '');
+}

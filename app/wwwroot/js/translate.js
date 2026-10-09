@@ -1,0 +1,231 @@
+// Traduce las filas visuales a la sintaxis de Calcpad (el motor).
+import { tokenizeChars, isIdChar } from './model.js';
+
+// Nombres de Mathcad que en Calcpad se llaman distinto.
+const FN_MAP = {
+  length: 'len', rows: 'n_rows', cols: 'n_cols', tr: 'trace',
+  identity: 'identity', Re: 're', Im: 'im', arg: 'phase', ceil: 'ceiling',
+  augment: 'augment', stack: 'stack', lsolve: 'lsolve', submatrix: 'submatrix'
+};
+
+const OPS = {
+  '+': '+', '−': '-', '·': '*', '×': '*', '/': '/', ':=': '=', '≡': '≡', '<': '<', '>': '>',
+  '≤': '≤', '≥': '≥', '≠': '≠', ',': ';', '∧': '∧', '∨': '∨', '←': '=', '!': '!'
+};
+
+// Nombre de variable: letras + subíndice literal (A_s). Calcpad no acepta comas ni puntos.
+export function subText(row) {
+  return row.items.map(a => a.k === 'ch' ? a.v : a.k === 'op' ? (a.v === ',' ? '‚' : '') : '').join('')
+    .replace(/\./g, '·');
+}
+
+export function tr(items, ctx) {
+  const out = [];               // {o: true|false, s}
+  const lastOperand = () => out.length && out[out.length - 1].o ? out[out.length - 1] : null;
+  let i = 0;
+  while (i < items.length) {
+    const a = items[i];
+    if (a.k === 'ch') {
+      let j = i;
+      while (j < items.length && items[j].k === 'ch') j++;
+      for (const t of tokenizeChars(items.slice(i, j))) {
+        let s = items.slice(i + t.s, i + t.e).map(x => x.v).join('');
+        if (t.type === 'sym') s = s === '∞' ? 'inf' : s;
+        pushOperand(out, s, t.type === 'id' ? 'id' : 'num');
+      }
+      i = j;
+      continue;
+    }
+    if (a.k === 'op') {
+      if (a.v === '!') { const l = lastOperand(); if (l) l.s += '!'; }
+      else if (a.v === '..') out.push({ o: false, s: '..' });
+      else out.push({ o: false, s: OPS[a.v] ?? a.v });
+      i++;
+      continue;
+    }
+    const prevIsName = i > 0 && (isIdChar(items[i - 1]) || items[i - 1].k === 'sub') && lastOperand()?.kind === 'id';
+    switch (a.k) {
+      case 'sub': {
+        const l = lastOperand();
+        const t = subText(a.rows.s);
+        if (l && l.kind === 'id' && t) l.s += '_' + t;
+        break;
+      }
+      case 'sup': {
+        const l = lastOperand();
+        const e = tr(a.rows.e.items, ctx);
+        if (!l) { pushOperand(out, `(${e})`, 'x'); break; }
+        const kind = ctx.kinds?.get(l.s);
+        if (e === 'T' && (kind === 'matrix' || kind === 'vector' || !ctx.defined?.has('T'))) { l.s = `transp(${l.s})`; l.kind = 'x'; }
+        else if ((e === '-1' || e === '(-1)') && (kind === 'matrix' || l.mat)) { l.s = `inverse(${l.s})`; l.kind = 'x'; }
+        else { l.s = `${l.s}^${simple(e) ? e : `(${e})`}`; l.kind = 'x'; }
+        break;
+      }
+      case 'idx': {
+        const l = lastOperand();
+        const parts = splitTop(a.rows.i.items).map(p => tr(p, ctx));
+        const off = ctx.origin === 0 ? ' + 1' : '';
+        const idx = parts.map(p => off ? `${p}${off}` : p).join('; ');
+        if (l) { l.s = `${l.s}.(${idx})`; l.kind = 'x'; }
+        break;
+      }
+      case 'paren': {
+        const inner = a.rows.a.items;
+        if (prevIsName) {
+          const l = lastOperand();
+          l.s = callExpr(l.s, splitTop(inner), ctx);
+          l.kind = 'x';
+        } else pushOperand(out, `(${tr(inner, ctx)})`, 'x');
+        break;
+      }
+      case 'frac':
+        pushOperand(out, `(${tr(a.rows.n.items, ctx)})/(${tr(a.rows.d.items, ctx)})`, 'x');
+        break;
+      case 'sqrt': pushOperand(out, `sqrt(${tr(a.rows.a.items, ctx)})`, 'x'); break;
+      case 'root': pushOperand(out, `root(${tr(a.rows.a.items, ctx)}; ${tr(a.rows.n.items, ctx)})`, 'x'); break;
+      case 'abs': {
+        const s = tr(a.rows.a.items, ctx);
+        const kind = ctx.kinds?.get(s);
+        pushOperand(out, kind === 'matrix' ? `det(${s})` : kind === 'vector' ? `norm(${s})` : `abs(${s})`, 'x');
+        break;
+      }
+      case 'sum': case 'prod': {
+        const v = tr(a.rows.v.items, ctx), f = tr(a.rows.f.items, ctx), t = tr(a.rows.t.items, ctx);
+        pushOperand(out, `$${a.k === 'sum' ? 'Sum' : 'Product'}{${tr(a.rows.a.items, ctx)} @ ${v} = ${f} : ${t}}`, 'x');
+        break;
+      }
+      case 'int': {
+        const v = tr(a.rows.v.items, ctx);
+        pushOperand(out, `$Integral{${tr(a.rows.a.items, ctx)} @ ${v} = ${tr(a.rows.f.items, ctx)} : ${tr(a.rows.t.items, ctx)}}`, 'x');
+        break;
+      }
+      case 'der': {
+        const v = tr(a.rows.v.items, ctx);
+        pushOperand(out, `$Slope{${tr(a.rows.a.items, ctx)} @ ${v} = ${v}}`, 'x');
+        break;
+      }
+      case 'mat': {
+        const rows = [];
+        for (let r = 0; r < a.nr; r++) {
+          const cells = [];
+          for (let c = 0; c < a.nc; c++) cells.push(tr(a.rows['c' + (r * a.nc + c)].items, ctx));
+          rows.push(cells.join('; '));
+        }
+        const s = a.nc === 1 ? `[${rows.join('; ')}]` : `[${rows.join(' | ')}]`;
+        pushOperand(out, s, 'x').mat = a.nc > 1;
+        break;
+      }
+      case 'prog':
+        pushOperand(out, progExpr(a, ctx), 'x');
+        break;
+    }
+    i++;
+  }
+  // Une: operandos seguidos = multiplicación implícita (5 m -> 5*m).
+  let s = '';
+  for (let k = 0; k < out.length; k++) {
+    const t = out[k];
+    if (k > 0 && t.o && out[k - 1].o) s += '*';
+    s += t.o ? t.s : (t.s === '..' ? '..' : ` ${t.s} `.replace(/^ - $/, '-'));
+  }
+  return s.replace(/\s+/g, ' ').trim()
+    .replace(/(^|[(;=*/^,]) ?- /g, '$1-');
+}
+
+function pushOperand(out, s, kind) {
+  const t = { o: true, s, kind };
+  out.push(t);
+  return t;
+}
+
+const simple = e => /^-?[\w.′]+$/u.test(e);
+
+// Separa por comas de nivel superior (argumentos de función).
+export function splitTop(items) {
+  const parts = [[]];
+  for (const a of items) {
+    if (a.k === 'op' && a.v === ',') parts.push([]);
+    else parts[parts.length - 1].push(a);
+  }
+  return parts;
+}
+
+function callExpr(name, args, ctx) {
+  if (name === 'root' && args.length === 4) {
+    const [f, x, lo, hi] = args.map(p => tr(p, ctx));
+    return `$Root{${f} = 0 @ ${x} = ${lo} : ${hi}}`;
+  }
+  if (name === 'root' && args.length === 2) {
+    const [f, x] = args.map(p => tr(p, ctx));
+    return `$Root{${f} = 0 @ ${x} = ${x} - 1e3 : ${x} + 1e3}`;
+  }
+  const n = FN_MAP[name] ?? name;
+  return `${n}(${args.map(p => tr(p, ctx)).join('; ')})`;
+}
+
+// Programa de Mathcad -> bloque de Calcpad. Líneas: "x ← expr", "valor if cond", "valor otherwise".
+function progExpr(a, ctx) {
+  const lines = a.order.map(n => a.rows[n].items);
+  const stmts = [];
+  const cases = [];
+  let fallback = null;
+  for (const items of lines) {
+    const kw = findKeyword(items);
+    if (kw?.word === 'if') {
+      cases.push([tr(items.slice(kw.end), ctx), tr(items.slice(0, kw.start), ctx)]);
+    } else if (kw?.word === 'otherwise') {
+      fallback = tr(items.slice(0, kw.start), ctx);
+    } else if (kw?.word === 'return') {
+      stmts.push(tr(items.slice(kw.end), ctx));
+    } else stmts.push(tr(items, ctx));
+  }
+  if (cases.length) {
+    const sw = `switch(${cases.map(([c, v]) => `${c}; ${v}`).join('; ')}${fallback !== null ? `; ${fallback}` : ''})`;
+    stmts.push(sw);
+  } else if (fallback !== null) stmts.push(fallback);
+  return stmts.length === 1 ? `(${stmts[0]})` : `$block{${stmts.join('; ')}}`;
+}
+
+// Palabras clave de programa (son operadores en negrita).
+export const KEYWORDS = new Set(['if', 'otherwise', 'return']);
+function findKeyword(items) {
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i];
+    if (a.k === 'op' && KEYWORDS.has(a.v)) return { word: a.v, start: i, end: i + 1 };
+  }
+  return null;
+}
+
+// Expresión completa de una región matemática.
+export function regionExpr(region, ctx) {
+  const items = region.root.items;
+  const evalIdx = items.length && items[items.length - 1].k === 'op' && items[items.length - 1].v === '=' ? items.length - 1 : -1;
+  const body = evalIdx >= 0 ? items.slice(0, evalIdx) : items;
+  const defIdx = body.findIndex(a => a.k === 'op' && a.v === ':=');
+  const unit = evalIdx >= 0 && region.unit?.items.length ? unitExpr(region.unit.items, ctx) : '';
+  if (defIdx >= 0) {
+    const lhs = body.slice(0, defIdx);
+    const rhs = body.slice(defIdx + 1);
+    if (!lhs.length || !rhs.length) return null;
+    const lhsS = tr(lhs, ctx);
+    let rhsS = rangeExpr(rhs, ctx) ?? tr(rhs, ctx);
+    return { expr: `${lhsS} = ${rhsS}${unit ? '|' + unit : ''}`, name: lhsS, show: evalIdx >= 0, define: true };
+  }
+  if (evalIdx >= 0 && body.length) return { expr: tr(body, ctx) + (unit ? '|' + unit : ''), show: true };
+  return null;
+}
+
+// Rango de Mathcad (a..b ó a, b..c) -> vector de Calcpad.
+function rangeExpr(items, ctx) {
+  const k = items.findIndex(a => a.k === 'op' && a.v === '..');
+  if (k < 0) return null;
+  const left = splitTop(items.slice(0, k));
+  const end = tr(items.slice(k + 1), ctx);
+  const a = tr(left[0], ctx);
+  const step = left.length > 1 ? `(${tr(left[1], ctx)}) - (${a})` : '1';
+  return `range(${a}; ${end}; ${step})`;
+}
+
+export function unitExpr(items, ctx) {
+  return tr(items, ctx).replace(/\(([^()]*)\)\/\(([^()]*)\)/g, (_, n, d) => `${n}/${/[*/]/.test(d) ? `(${d})` : d}`);
+}
