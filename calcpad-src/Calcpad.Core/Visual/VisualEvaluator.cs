@@ -11,6 +11,7 @@ namespace Calcpad.Core
         public string Id { get; set; }
         public string Type { get; set; } = "math";   // math | plot
         public string Expr { get; set; }
+        public bool Si { get; set; }
         public string[] Ys { get; set; }
         public string X { get; set; }
         public string XMin { get; set; }
@@ -80,6 +81,7 @@ namespace Calcpad.Core
                         parser.Parse(item.Expr);
                         parser.Calculate(true);
                         parser.Fill(o);
+                        if (item.Si) parser.ToSi(o);
                     }
                 }
                 catch (Exception e)
@@ -185,7 +187,7 @@ namespace Calcpad.Core
         {
             if (v.Units is null || target is null || ReferenceEquals(v.Units, target))
                 return v.Re;
-            return v.Re * target.ConvertTo(v.Units);
+            return v.Re * v.Units.ConvertTo(target);
         }
     }
 
@@ -203,7 +205,7 @@ namespace Calcpad.Core
         internal IScalarValue ScalarResult() => _result as IScalarValue ?? throw new MathParserException("Scalar expected.");
 
         private static double InUnit(RealValue e, Unit u) =>
-            u is null || e.Units is null || ReferenceEquals(e.Units, u) ? e.D : e.D * u.ConvertTo(e.Units);
+            u is null || e.Units is null || ReferenceEquals(e.Units, u) ? e.D : e.D * e.Units.ConvertTo(u);
 
         internal (double[] values, string unit) Flatten()
         {
@@ -236,6 +238,33 @@ namespace Calcpad.Core
             }
             return ([], null);
         }
+
+        // Results in SI, like Mathcad when no unit is typed after the result.
+        internal void ToSi(VisualOutput o)
+        {
+            if (o.Units is null) return;
+            for (int k = 0; k < o.Units.Length; ++k)
+            {
+                var u = UnitAt(k);
+                var text = u?.SiText();
+                if (text is null || text == u.Text) continue;
+                Unit target;
+                try { target = UnitsParser.Parse(text, _units, IsUs); }
+                catch { continue; }
+                var f = u.ConvertTo(target);
+                o.Re[k] *= f;
+                if (o.Im is not null) o.Im[k] *= f;
+                o.Units[k] = target.Text;
+            }
+        }
+
+        private Unit UnitAt(int k) => _result switch
+        {
+            IScalarValue s => s.Units,
+            Vector v => v[k].Units,
+            Matrix m => m[k / m.ColCount, k % m.ColCount].Units,
+            _ => null
+        };
 
         internal void Fill(VisualOutput o)
         {

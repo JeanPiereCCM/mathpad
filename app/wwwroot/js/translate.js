@@ -166,7 +166,7 @@ function callExpr(name, args, ctx) {
 
 // Programa de Mathcad -> bloque de Calcpad. Líneas: "x ← expr", "valor if cond", "valor otherwise".
 function progExpr(a, ctx) {
-  const lines = a.order.map(n => a.rows[n].items);
+  const lines = a.order.map(n => a.rows[n].items).filter(l => l.length);
   const stmts = [];
   const cases = [];
   let fallback = null;

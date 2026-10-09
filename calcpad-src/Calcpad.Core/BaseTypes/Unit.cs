@@ -1138,6 +1138,48 @@ namespace Calcpad.Core
             return factor;
         }
 
+        // SI form of a mechanical unit, as Mathcad shows results (N, Pa, N*m, kg*m^2...). Null if not applicable.
+        internal string SiText()
+        {
+            if (IsDimensionless || HasTemp)
+                return null;
+
+            for (int i = 3; i < Length; ++i)
+                if (_powers[i] != 0f)
+                    return null;
+
+            float P(int i) => i < Length ? _powers[i] : 0f;
+            static string Pow(string n, float p) =>
+                p == 1f ? n : n + "^" + p.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            float M = P(0), L = P(1), T = P(2);
+            if (M == 1f && T == -2f)
+            {
+                if (L == -1f) return "Pa";
+                if (L == 1f) return "N";
+                if (L == 2f) return "N*m";
+                var rest = L - 1f;
+                return rest > 0 ? "N*" + Pow("m", rest) : "N/" + Pow("m", -rest);
+            }
+            if (M == 1f && L == 2f && T == -3f)
+                return "W";
+
+            var num = new List<string>();
+            var den = new List<string>();
+            void Add(string n, float p)
+            {
+                if (p > 0) num.Add(Pow(n, p));
+                else if (p < 0) den.Add(Pow(n, -p));
+            }
+            Add("kg", M);
+            Add("m", L);
+            Add("s", T);
+            var s = num.Count == 0 ? "1" : string.Join("*", num);
+            if (den.Count == 1) s += "/" + den[0];
+            else if (den.Count > 1) s += "/(" + string.Join("*", den) + ")";
+            return s;
+        }
+
         internal static Unit GetForceUnit(Unit u)
         {
             var i = (int)u._powers[1] + 3;

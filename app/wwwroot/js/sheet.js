@@ -18,7 +18,7 @@ const newId = () => 'r' + (idSeq++).toString(36) + Math.random().toString(36).sl
 
 export const DEFAULT_SETTINGS = {
   decimals: 3, expThreshold: 3, trailingZeros: false, zeroThreshold: 15,
-  origin: 0, degrees: 1, autoCalc: true, grid: true
+  origin: 0, degrees: 1, autoCalc: true, grid: true, resultUnits: 'si'
 };
 
 const PLOT_FIELDS = ['ys', 'x', 'xmin', 'xmax', 'ymin', 'ymax'];
@@ -641,7 +641,7 @@ export class Sheet {
           const t = regionExpr(r, ctx);
           if (!t) continue;
           if (t.define) defs.set(r.id, t.name.split('(')[0].trim());
-          items.push({ id: r.id, type: 'math', expr: t.expr });
+          items.push({ id: r.id, type: 'math', expr: t.expr, si: t.show && !r.unit.items.length && this.settings.resultUnits === 'si' });
         } else {
           const p = this.plotItem(r, ctx);
           if (p) items.push(p);

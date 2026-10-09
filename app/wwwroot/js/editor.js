@@ -217,6 +217,7 @@ export class MathEditor {
     if (!p) return false;
     const lines = slotRows(p.box);
     const k = lines.indexOf(p.row);
+    if (lines[k + 1] && !lines[k + 1].items.length) { this.set(lines[k + 1], 0); this.sheet.redrawCaret(); return true; }
     const nr = newRow();
     lines.splice(k + 1, 0, nr);
     reshapeProgram(p.box, lines);

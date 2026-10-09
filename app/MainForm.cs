@@ -10,6 +10,7 @@ sealed class MainForm : Form
 {
     readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     readonly string _startFile;
+    public string SelfTest;
     bool _dirty, _closing;
 
     public MainForm(string startFile)
@@ -40,12 +41,45 @@ sealed class MainForm : Form
         core.SetVirtualHostNameToFolderMapping("app.mathpad", Path.Combine(AppContext.BaseDirectory, "wwwroot"),
             CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnMessage;
-        core.NavigationCompleted += (_, _) =>
+        core.NavigationCompleted += async (_, _) =>
         {
+            if (SelfTest is not null) { await RunSelfTest(); return; }
             if (!string.IsNullOrEmpty(_startFile) && File.Exists(_startFile))
                 Post("openFile", ReadDocument(_startFile));
         };
         core.Navigate("https://app.mathpad/index.html");
+    }
+
+    // MathPad.exe --selftest salida.txt: escribe una hoja, calcula y guarda lo que muestra.
+    async Task RunSelfTest()
+    {
+        const string js = """
+            window.__st = null; (async () => {
+              sheet.newDoc();
+              sheet.crosshair = { x: 38, y: 38 };
+              const ed = () => sheet.editing.editor;
+              sheet.command('math'); for (const c of 'b') ed().insertChar(c); ed().insertOp(':='); for (const c of '30cm') ed().insertChar(c); sheet.finishEditing(true);
+              sheet.command('math'); for (const c of 'b') ed().insertChar(c); ed().evaluate(); sheet.finishEditing(true);
+              await new Promise(r => setTimeout(r, 1500));
+              window.__st = sheet.regions.map(r => r.el.textContent).join(' | ');
+            })().catch(e => window.__st = 'ERROR ' + e.message)
+            """;
+        string result;
+        try
+        {
+            await Task.Delay(800);
+            await _web.CoreWebView2.ExecuteScriptAsync(js);
+            result = "null";
+            for (int i = 0; i < 40 && result == "null"; i++)
+            {
+                await Task.Delay(250);
+                result = await _web.CoreWebView2.ExecuteScriptAsync("window.__st");
+            }
+        }
+        catch (Exception e) { result = "ERROR " + e.Message; }
+        File.WriteAllText(SelfTest, result);
+        _closing = true;
+        Close();
     }
 
     void Post(string cmd, JsonNode data)

@@ -223,7 +223,8 @@ const TABS = [
         label: 'Opciones', grid: [
           { t: 'field', html: '<label><input type="checkbox" id="c-auto"> Cálculo automático</label>' },
           { t: 'field', html: 'ORIGIN (primer índice) <select id="c-origin"><option value="0">0</option><option value="1">1</option></select>' },
-          { t: 'field', html: 'Ángulos <select id="c-deg"><option value="1">Radianes</option><option value="0">Grados</option></select>' }
+          { t: 'field', html: 'Ángulos <select id="c-deg"><option value="1">Radianes</option><option value="0">Grados</option></select>' },
+          { t: 'field', html: 'Unidades del resultado <select id="c-units"><option value="si">SI (como Mathcad)</option><option value="input">Las de los datos (como Calcpad)</option></select>' }
         ]
       }
     ]
@@ -313,6 +314,7 @@ function syncSettings(s) {
   $('#c-auto').checked = s.autoCalc;
   $('#c-origin').value = String(s.origin);
   $('#c-deg').value = String(s.degrees);
+  $('#c-units').value = s.resultUnits || 'si';
 }
 
 function bindSettings() {
@@ -328,6 +330,7 @@ function bindSettings() {
   $('#c-auto').onchange = e => set('autoCalc', e.target.checked);
   $('#c-origin').onchange = e => set('origin', +e.target.value);
   $('#c-deg').onchange = e => set('degrees', +e.target.value);
+  $('#c-units').onchange = e => set('resultUnits', e.target.value);
   $('#f-color').addEventListener('mousedown', e => { if (sheet.editing?.text) e.stopPropagation(); });
   $('#f-color').onchange = e => exec('foreColor', e.target.value);
   syncSettings(sheet.settings);

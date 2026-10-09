@@ -15,7 +15,10 @@ static class Program
             return;
         }
         ApplicationConfiguration.Initialize();
-        var file = args.FirstOrDefault(a => !a.StartsWith("--"));
-        Application.Run(new MainForm(file));
+        var st = Array.IndexOf(args, "--selftest");
+        var file = st >= 0 ? null : args.FirstOrDefault(a => !a.StartsWith("--"));
+        var form = new MainForm(file);
+        if (st >= 0) form.SelfTest = args[st + 1];
+        Application.Run(form);
     }
 }
