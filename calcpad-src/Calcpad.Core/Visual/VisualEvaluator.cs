@@ -97,22 +97,23 @@ namespace Calcpad.Core
                         VisualFiles.Run(parser, item, o, settings.BaseDir);
                     else if (!string.IsNullOrWhiteSpace(item.Expr))
                     {
-                        try
-                        {
-                            parser.Parse(item.Expr);
-                            parser.Calculate(true);
-                            parser.Fill(o);
-                        }
-                        catch (MathParserException) when (item.Expr.Contains('|'))
-                        {
-                            // Mathcad: un 0 sin unidades es compatible con cualquier unidad (matrices con ceros).
-                            parser.ResetAfterError();
-                            var k = item.Expr.LastIndexOf('|');
-                            parser.Parse(item.Expr[..k]);
-                            parser.Calculate(true);
-                            parser.Fill(o);
-                            parser.ConvertTo(o, item.Expr[(k + 1)..]);
-                        }
+                        var k = item.Expr.LastIndexOf('|');
+                        // "|g": en Mathcad g es la gravedad, no el gramo de Calcpad: se convierte aparte
+                        if (k > 0 && item.Expr[(k + 1)..].Trim() == "g")
+                            ConvertSeparately(parser, item.Expr, k, o);
+                        else
+                            try
+                            {
+                                parser.Parse(item.Expr);
+                                parser.Calculate(true);
+                                parser.Fill(o);
+                            }
+                            catch (MathParserException) when (k > 0)
+                            {
+                                // Mathcad: un 0 sin unidades es compatible con cualquier unidad (matrices con ceros).
+                                parser.ResetAfterError();
+                                ConvertSeparately(parser, item.Expr, k, o);
+                            }
                         if (item.Si || item.System is not null) parser.ToSystem(o, item.System ?? "si");
                     }
                 }
@@ -125,6 +126,15 @@ namespace Calcpad.Core
                 outputs.Add(o);
             }
             return outputs;
+        }
+
+        // Evalúa la expresión sin su unidad final y la convierte después (expr|unidad).
+        private static void ConvertSeparately(MathParser parser, string expr, int k, VisualOutput o)
+        {
+            parser.Parse(expr[..k]);
+            parser.Calculate(true);
+            parser.Fill(o);
+            parser.ConvertTo(o, expr[(k + 1)..]);
         }
 
         private static void Plot(MathParser parser, VisualItem item, VisualOutput o, int index)
@@ -290,9 +300,22 @@ namespace Calcpad.Core
             }
         }
 
+        // Mathcad: "g" como unidad es la gravedad (9.80665 m/s²); el gramo es "gm"
+        private Unit ParseTargetUnit(string unitText)
+        {
+            var t = unitText.Trim();
+            if (t == "g")
+            {
+                var u = 9.80665 * UnitsParser.Parse("m/s^2", _units, IsUs);
+                u.Text = "g";
+                return u;
+            }
+            return UnitsParser.Parse(t, _units, IsUs);
+        }
+
         internal void ConvertTo(VisualOutput o, string unitText, IList<RealValue> vals = null)
         {
-            var target = UnitsParser.Parse(unitText.Trim(), _units, IsUs);
+            var target = ParseTargetUnit(unitText);
             for (int k = 0; k < (o.Units?.Length ?? 0); ++k)
             {
                 var u = vals is null ? UnitAt(k) : vals[k].Units;

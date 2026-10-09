@@ -65,6 +65,34 @@ function body(c, lines) {
     const cond = iIf >= 0 ? tr(items.slice(iIf + 1), c.ctx) : null;
     const head = iIf >= 0 ? items.slice(0, iIf) : iOther >= 0 ? items.slice(0, iOther) : items;
 
+    if (loop && head.length === 1 && head[0] === loop && (iIf >= 0 || iOther >= 0)) {
+      // bucle dentro de una rama ("while … otherwise"): se compila en el mismo ámbito (comparte las
+      // variables de fuera) y la condición de la rama, fijada una vez, apaga todas sus sentencias
+      let when;
+      if (iIf >= 0) {
+        if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push('qChain ← 0'); c.chainOpen = true; }
+        when = cond;
+        if (iElif >= 0) {
+          if (c.elif?.cond !== cond) {
+            const f = 'qElif' + (++seq);
+            c.out.push(`${f} = if(qChain ≡ 0 ∧ (${cond}); 1; 0)`);
+            c.scope.add(f);
+            c.elif = { cond, f };
+          }
+          when = `${c.elif.f} ≡ 1`;
+        }
+      } else when = 'qChain ≡ 0';
+      const flag = 'qIf' + (++seq);
+      c.out.push(`${flag} = if(${when}; 1; 0)`);
+      c.scope.add(flag);
+      c.guards = [...c.guards, `${flag} ≡ 1`];
+      compileLoop(c, loop);
+      c.guards = c.guards.filter(g => g !== `${flag} ≡ 1`);
+      if (iIf >= 0) c.out.push(`qChain ← if(${flag} ≡ 1; 1; qChain)`);
+      else c.chainOpen = false;
+      continue;
+    }
+
     if (iBrk >= 0 || iCont >= 0) {
       const flag = iBrk >= 0 ? c.brk : c.cont;
       if (!flag) throw new Error(`«${iBrk >= 0 ? 'break' : 'continue'}» solo va dentro de un for o while.`);

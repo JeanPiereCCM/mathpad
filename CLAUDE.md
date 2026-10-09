@@ -64,8 +64,23 @@ MATHPAD/
 - `api.call` (WebView2) ya devuelve objetos; `ExecuteScriptAsync` no espera promesas.
 - Plantillas incluidas: `node tools/build_templates.mjs` (fórmulas en texto lineal dentro del script).
 - Pruebas largas en el navegador (>45 s): lanzarlas sin esperar y leer `window.batchDone` después.
-- Prueba de compatibilidad: importar las hojas del usuario (lista en `wwwroot/_list.json`, no versionado)
-  y contar errores; 2026-10-09: 97,5 % de 956 cálculos, 12 de 14 hojas sin errores.
+- Prueba de compatibilidad: `python -X utf8 -I tools/mcdx_results.py .` saca los resultados de Mathcad
+  (`result.xml` de las hojas de `wwwroot/_list.json`, no versionado) a `wwwroot/_results.json`; en la consola
+  `(await import('/_compat.js')).runAll()` importa cada hoja y compara región por región (valor y unidad; deja
+  `window.batchDone`). 2026-10-09: 99,7 % de 668 regiones con `=`, 13 de 14 hojas sin diferencias (quedan los
+  signos de dos autovectores, ver abajo).
+- `result.xml` se enlaza por `<math resultRef="N">` (no por `region-id` ni por orden); guarda el valor en la
+  unidad mostrada y, con unidad escrita, solo la unidad "sobrante". Los resultados guardados de definiciones sin
+  `=` pueden estar viejos: solo comparar regiones con `=`. Un `engineError` ahí = Mathcad también falla.
+- `45°` en Mathcad es `<ml:degree_op>`: se importa como `45·deg` (antes salía `?` y θ quedaba sin definir).
+- Un `while`/`for` dentro de una rama (`… otherwise`) se compila en el mismo ámbito (programs.js): como valor
+  aparte creaba un bloque con sus propias variables a 0 ("Inconsistent units: unitless - cm").
+- `f(t) := expr =` sin usar `t`: Mathcad muestra el valor de `expr` (y marca error si algo no existe); la
+  función se define en un ítem aparte (`qFn`).
+- `|g` como unidad del resultado es la gravedad (9.80665 m/s²), no el gramo: VisualEvaluator lo convierte aparte.
+- `eigenvals`/`eigenvecs` de matriz NO simétrica: Mathcad (LAPACK dgeev + orden) los da de mayor a menor;
+  los signos de los autovectores son los de dgeev y nuestro hqr2 (JAMA) puede dar una columna con signo
+  contrario (numpy reproduce a Mathcad; lo derivado al normalizar coincide).
 
 ### Formato .mcdx al exportar (mcdxExport.js; verificado con Mathcad Prime 11 por COM)
 - Sin `docProps/core.xml` (y su relación) `Open()` devuelve null; `Open()` exige ruta larga (no `JEANPI~1`).

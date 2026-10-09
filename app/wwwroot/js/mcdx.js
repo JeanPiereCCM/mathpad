@@ -17,11 +17,17 @@ export function importMcdx(xml, parts = {}, calcXml = null) {
   // Las regiones dentro de un área plegable tienen coordenadas relativas al área.
   // Un área plegable de Mathcad se importa como línea de área + sus regiones (ocultas si está contraída).
   const list = [];
-  let areaSeq = 0;
+  let areaSeq = 0, ridSeq = 0;   // rid: número de resultado de Mathcad (result.xml), en orden del XML
   const collect = (container, ox, oy, area) => {
     for (const reg of kids(container).filter(k => k.localName === 'region')) {
       const x = ox + (+reg.getAttribute('left') || 0), y = oy + (+reg.getAttribute('top') || 0);
       const body = reg.firstElementChild;
+      if (body && (body.localName === 'math' || body.localName === 'plot' || body.localName === 'excelComponent')) {
+        // Mathcad numera sus resultados: <math resultRef="N">; si falta, por orden de aparición
+        const rr = body.getAttribute('resultRef');
+        reg.rid = rr !== null ? +rr : ridSeq;
+        ridSeq++;
+      }
       if (body?.localName === 'excelComponent') {
         // componente de Excel: sus regiones leen celdas del libro incrustado (valores ya calculados)
         const inner = kids(body).find(k => k.localName === 'regions');
@@ -30,9 +36,12 @@ export function importMcdx(xml, parts = {}, calcXml = null) {
         regions.push({ type: 'text', x, y, html: '<div style="color:#1f5fae">▦ Componente de Excel (se usan los valores guardados en el libro)</div>', area });
         if (inner) for (const r2 of kids(inner).filter(k => k.localName === 'region')) {
           const b2 = r2.firstElementChild;
-          if (b2?.localName === 'math') list.push({ x: x + (+r2.getAttribute('left') || 0), y: y + 20 + (+r2.getAttribute('top') || 0) * 0.3, body: b2, reg: r2, area, excel: cells });
+          if (b2?.localName === 'math') { r2.rid = b2.getAttribute('resultRef') !== null ? +b2.getAttribute('resultRef') : ridSeq; ridSeq++; list.push({ x: x + (+r2.getAttribute('left') || 0), y: y + 20 + (+r2.getAttribute('top') || 0) * 0.3, body: b2, reg: r2, area, excel: cells }); }
         }
       } else if (body?.localName === 'solveblock') {
+        // las regiones de dentro del bloque también llevan número de resultado en Mathcad
+        const inner = kids(body).find(k => k.localName === 'regions');
+        if (inner) ridSeq += kids(inner).filter(k => k.localName === 'region' && k.firstElementChild?.localName === 'math').length;
         list.push({ x, y, body, reg, area });
       } else if (body?.localName === 'Area' || body?.localName === 'area') {
         const id = 'area' + (++areaSeq);
@@ -78,7 +87,7 @@ export function importMcdx(xml, parts = {}, calcXml = null) {
     } catch (e) {
       warnings.push(body.localName + ': ' + e.message);
     }
-    if (area) for (let i = before; i < regions.length; i++) regions[i].area = area;
+    for (let i = before; i < regions.length; i++) { if (area) regions[i].area = area; if (reg.rid !== undefined) regions[i].rid = reg.rid; }
   }
   // ajustes de cálculo de la hoja: ORIGIN (array-origin)
   const settings = {};
@@ -204,6 +213,13 @@ function applyAtoms(e, ctx) {
       }
       return [...A(0), box('idx', { i: args.slice(1).flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx)) })];
     case 'transpose': return [...A(0), box('sup', { e: [op('T')] })];
+    case 'degree_op': {
+      // 45° = 45·deg (Mathcad trata el grado como unidad de ángulo)
+      const u = chars('deg');
+      for (const a of u) a.u = 1;
+      const base = args[0].localName === 'apply' ? [box('paren', { a: A(0) })] : A(0);
+      return [...base, op('·'), ...u];
+    }
   }
   // operadores con variable ligada: sumatoria, productoria, integral, derivada
   const lam = args.find(x => x.localName === 'lambda');

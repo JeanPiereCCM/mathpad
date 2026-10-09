@@ -311,8 +311,17 @@ namespace Calcpad.Core
         {
             int n = d.Length;
             var idx = Enumerable.Range(0, n).ToArray();
-            Array.Sort(d.ToArray(), idx);
-            if (count < 0) Array.Reverse(idx);
+            if (count == 0)
+            {
+                // Mathcad (LAPACK dgeev) devuelve los autovalores de una matriz no simétrica de mayor a menor módulo
+                Array.Sort(d.Select(Math.Abs).ToArray(), idx);
+                Array.Reverse(idx);
+            }
+            else
+            {
+                Array.Sort(d.ToArray(), idx);
+                if (count < 0) Array.Reverse(idx);
+            }
             take = count == 0 || Math.Abs(count) > n ? n : Math.Abs(count);
             return idx;
         }

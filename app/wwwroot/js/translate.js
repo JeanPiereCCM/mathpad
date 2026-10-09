@@ -223,7 +223,7 @@ export function splitTop(items) {
   return parts;
 }
 
-let odeSeq = 0;
+let odeSeq = 0, idxSeq = 0;
 const strArg = atoms => atoms.length === 1 && atoms[0].k === 'str' ? atoms[0].rows.s.items.map(x => x.v || '').join('') : null;
 function callExpr(name, args, ctx) {
   const low = name.toLowerCase();
@@ -324,6 +324,16 @@ export function regionExpr(region, ctx) {
     if (range) ctx.ranges?.add(lhsS);
     let rhsS = range ?? tr(rhs, ctx);
     ctx.seen?.add(lhsS);
+    // Mathcad: "f(t) := expr =" con expr sin los parámetros muestra el valor de expr (y marca error si
+    // algo no está definido); la función se define aparte
+    if (evalIdx >= 0 && ctx.odes && lhsS.includes('(') && !range) {
+      const params = lhsS.slice(lhsS.indexOf('(') + 1, lhsS.lastIndexOf(')')).split(';').map(x => x.trim()).filter(Boolean);
+      const usesParam = params.some(pn => rhsS.split(/[^\p{L}\d_′]+/u).includes(pn));
+      if (!usesParam) {
+        ctx.odes.push({ id: 'qFn' + (++idxSeq), type: 'math', expr: `${lhsS} = ${rhsS}` });
+        return { expr: `${rhsS}${unit ? '|' + unit : ''}`, name: lhsS, show: true, define: true };
+      }
+    }
     return { expr: `${lhsS} = ${rhsS}${unit ? '|' + unit : ''}`, name: lhsS, show: evalIdx >= 0, define: true };
   }
   if (evalIdx >= 0 && body.length) return { expr: tr(body, ctx) + (unit ? '|' + unit : ''), show: true };
@@ -332,7 +342,6 @@ export function regionExpr(region, ctx) {
 
 // Definición con índice (Mathcad): v[i := expr con una variable de rango i itera; con un índice fijo
 // cambia un elemento. El vector (o matriz) crece si hace falta, como en Mathcad.
-let idxSeq = 0;
 function indexedDefinition(name, idxParts, rhs, ctx) {
   const o = ctx.origin === 0 ? ' + 1' : '';
   const n = ++idxSeq;
