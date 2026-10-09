@@ -701,6 +701,11 @@ function helpDialog() {
     ['<kbd>Enter</kbd> / <kbd>Esc</kbd>', 'Termina la región'], ['<kbd>"</kbd> o <kbd>Ctrl+T</kbd>', 'Región de texto (o escriba una palabra y Espacio)'],
     ['<kbd>@</kbd>', 'Gráfico XY'], ['<kbd>Ctrl+Enter</kbd> / <kbd>Ctrl+Retroceso</kbd>', 'Insertar / quitar espacio debajo de la cruz'],
     ['Arrastrar en vacío', 'Seleccionar varias regiones (luego flechas, Supr, Ctrl+C)'],
+    ['<kbd>Ctrl+.</kbd>', 'Evaluación simbólica (→): simplify, expand, factor, solve… en la pestaña Funciones'],
+    ['<kbd>Ctrl+1</kbd>', 'Transpuesta (Mᵀ)'], ['<kbd>Ctrl+Shift+−</kbd>', 'Vectorizar (operar elemento a elemento)'],
+    ['<kbd>"</kbd> dentro de una ecuación', 'Texto entre comillas ("Cumple")'],
+    ['Bloque de solución', 'Valores de prueba, restricciones (Ctrl+=) y find / minerr / maximize / minimize'],
+    ['<kbd>Ctrl+F</kbd> / <kbd>Ctrl+H</kbd>', 'Buscar / reemplazar (también renombra variables)'],
     ['<kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>', 'Deshacer / rehacer'], ['<kbd>F9</kbd>', 'Recalcular'], ['<kbd>Ctrl+rueda</kbd>', 'Zoom']
   ];
   openModal(`<h2>Atajos de teclado</h2><table>${rows.map(([k, v]) => `<tr><td style="white-space:nowrap">${k}</td><td>${v}</td></tr>`).join('')}</table><div class="actions"><button class="btn primary">Cerrar</button></div>`,
@@ -709,7 +714,8 @@ function helpDialog() {
 
 function aboutDialog() {
   openModal(`<h2>MathPad</h2><p>Hoja de cálculo matemática visual, libre y de código abierto (licencia MIT).</p>
-    <p>Motor de cálculo: <b>Calcpad Core</b> (CalcpadCE, licencia MIT), con mejoras para la edición visual.</p>
+    <p>Motor de cálculo: <b>Calcpad Core</b> (CalcpadCE, licencia MIT), con mejoras para la edición visual.<br>
+    Cálculo simbólico: <b>nerdamer</b> (MIT). Lectura y escritura de Excel: <b>Open XML SDK</b> (MIT).</p>
     <p style="color:#6b7280">Las ecuaciones se escriben como en papel: fracciones, raíces, potencias, subíndices, matrices y unidades.</p>
     <div class="actions"><button class="btn primary">Cerrar</button></div>`, (d, close) => { d.querySelector('button').onclick = close; });
 }
