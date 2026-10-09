@@ -92,6 +92,7 @@ const I = {
   slider: '<svg viewBox="0 0 32 32"><path d="M4 16h24" stroke="#9aa3ad" stroke-width="3" stroke-linecap="round"/><path d="M4 16h13" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="16" r="5" fill="#fff" stroke="#1f5fae" stroke-width="2"/></svg>',
   polar: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#9aa3ad"/><circle cx="16" cy="16" r="6" fill="none" stroke="#c7ccd3"/><path d="M4 16h24M16 4v24" stroke="#c7ccd3"/><path d="M16 16c4-8 10-6 9 0s-6 9-9 0c-3-8-9-6-8 0s5 8 8 0" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
   plotfmt: '<svg viewBox="0 0 32 32"><path d="M5 4v23h24" fill="none" stroke="#1f2328" stroke-width="1.5"/><path d="M7 22l6-7 5 4 9-11" fill="none" stroke="#1f5fae" stroke-width="1.8" stroke-dasharray="4 2"/><circle cx="13" cy="15" r="2" fill="#c0392b"/><circle cx="18" cy="19" r="2" fill="#c0392b"/></svg>',
+  table: '<svg viewBox="0 0 32 32"><rect x="4" y="5" width="24" height="22" rx="1.5" fill="#fff" stroke="#4b5563" stroke-width="1.3"/><rect x="4" y="5" width="24" height="5" fill="#dce8f8"/><path d="M4 10h24M4 15h24M4 21h24M12 5v22M20 5v22" stroke="#9aa3ad"/></svg>',
   page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
   hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
   find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -177,7 +178,13 @@ const TABS = [
   },
   {
     name: 'Matrices', groups: [
-      { label: 'Insertar', items: [B('matrix', 'Matriz', () => matrixDialog(), 'Insertar matriz o vector (Ctrl+M)')] },
+      { label: 'Insertar', items: [B('matrix', 'Matriz', () => matrixDialog(), 'Insertar matriz o vector (Ctrl+M)'), B('table', 'Tabla', cmd('table'), 'Tabla de datos: cada columna (nombre, unidad, valores) define un vector')] },
+      {
+        label: 'Tabla', grid: [
+          { t: 'smt', label: 'Agregar columna', title: 'A la tabla que se edita o está seleccionada', action: () => sheet.command('tableCol', true) || toast('Haga clic en una tabla.') },
+          { t: 'smt', label: 'Quitar columna', title: 'Quita la última columna', action: () => sheet.command('tableCol', false) || toast('Haga clic en una tabla.') }
+        ]
+      },
       {
         label: 'Filas y columnas', grid: [
           { t: 'smt', label: 'Insertar fila', title: 'Ctrl+Enter dentro de la matriz', action: cmd('matrixOp', 'addRow') },
@@ -191,7 +198,7 @@ const TABS = [
           S('Mᵀ', 'Transpuesta', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertChar('T'); }),
           S('M⁻¹', 'Inversa', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertOp('−'); e.insertChar('1'); }),
           S('|M|', 'Determinante', cmd('wrap', 'abs')),
-          S('Mᵢ', 'Elemento  ( [ )', cmd('wrap', 'idx')), S('M⟨j⟩', 'Columna j de la matriz (Ctrl+6 en Mathcad)', cmd('column')), S('×', 'Producto vectorial', cmd('op', '×')), S('·', 'Producto', cmd('op', '·'))
+          S('Mᵢ', 'Elemento  ( [ )', cmd('wrap', 'idx')), S('v⃗', 'Vectorizar: operar elemento a elemento (Ctrl+Shift+-)', cmd('wrap', 'vec')), S('M⟨j⟩', 'Columna j de la matriz (Ctrl+6 en Mathcad)', cmd('column')), S('×', 'Producto vectorial', cmd('op', '×')), S('·', 'Producto', cmd('op', '·'))
         ]
       },
       {

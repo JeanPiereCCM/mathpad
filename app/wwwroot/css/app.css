@@ -245,3 +245,13 @@ math.mp .ctl-check mtext { background: none; border: 0; font-size: 14px; }
 .psvg .legend { fill: #fff; fill-opacity: .9; stroke: #c7ccd3; }
 .psvg .ptitle { font: 600 12.5px "Segoe UI", sans-serif; fill: #1f2328; }
 .psvg .plabel { font: 11.5px "Segoe UI", sans-serif; fill: #374151; }
+
+/* ---------- tablas ---------- */
+.mptable { border-collapse: collapse; font: 14px "Cambria Math", Cambria, serif; }
+.mptable th, .mptable td { border: 1px solid #b9c3d0; padding: 1px 8px; text-align: right; min-width: 46px; white-space: nowrap; }
+.mptable th { background: #eef3fa; font-weight: normal; text-align: center; }
+.mptable th.err { color: var(--err); }
+.mptable td.unit { color: var(--unit-color, #00008b); text-align: center; background: #f8fafc; }
+.mptable.editing input { width: 70px; border: 0; padding: 1px 2px; font: inherit; text-align: right; background: transparent; outline: none; }
+.mptable.editing input:focus { background: #fffbe6; }
+.mptable.editing tr:last-child td { background: #fbfcfe; }

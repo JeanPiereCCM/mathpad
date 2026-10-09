@@ -137,6 +137,7 @@ export class MathEditor {
       case 'root': a = box('root', { a: atoms }); into = a.rows.n; break;
       case 'paren': a = box('paren', { a: atoms }); if (atoms.length) after = true; else into = a.rows.a; break;
       case 'abs': a = box('abs', { a: atoms }); if (atoms.length) after = true; else into = a.rows.a; break;
+      case 'vec': a = box('vec', { a: atoms }); if (atoms.length) after = true; else into = a.rows.a; break;
       case 'sup': case 'idx': {
         if (!atoms.length) { this.pos = s; return; }
         let base = atoms;
@@ -271,7 +272,14 @@ export class MathEditor {
   expand() {
     const cur = this.range();
     const row = this.row;
-    const cands = [[operandStart(row, this.pos), this.pos], [termStart(row, this.pos), this.pos], [0, row.items.length]];
+    // en la fila principal, la selección no toma el ":=" ni el "=" del resultado
+    let lo = 0, hi = row.items.length;
+    if (row === this.root) {
+      const d = row.items.findIndex(a => a.k === 'op' && a.v === ':=');
+      if (d >= 0 && this.pos > d) lo = d + 1;
+      if (this.isEval()) hi = Math.min(hi, row.items.length - 1);
+    }
+    const cands = [[operandStart(row, this.pos), this.pos], [Math.max(lo, termStart(row, this.pos)), this.pos], [lo, hi]];
     for (const [s, e] of cands) {
       if (s <= cur[0] && e >= cur[1] && (s < cur[0] || e > cur[1])) {
         this.sel = { s, e, kind: 'expand' };

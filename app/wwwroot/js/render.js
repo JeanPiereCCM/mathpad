@@ -154,6 +154,7 @@ function renderBox(a, ctx) {
         m('mfrac', null, m('mi', { mathvariant: 'normal' }, 'd'), m('mrow', null, m('mi', { mathvariant: 'normal' }, 'd'), R(a, 'v', ctx))),
         R(a, 'a', ctx));
     case 'ctl': return renderControl(a, m);
+    case 'vec': return m('mover', { class: 'vec' }, R(a, 'a', ctx), m('mo', { stretchy: 'true' }, '→'));
     case 'str': {
       const r = renderRow(a.rows.s, { ...ctx, str: true });
       return m('mrow', { class: 'str' }, m('mo', { lspace: '0', rspace: '0' }, '"'), r, m('mo', { lspace: '0', rspace: '0' }, '"'));

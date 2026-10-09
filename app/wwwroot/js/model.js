@@ -6,7 +6,7 @@ export const SLOTS = {
   frac: ['n', 'd'], sup: ['e'], sub: ['s'], idx: ['i'], sqrt: ['a'], root: ['n', 'a'],
   paren: ['a'], abs: ['a'], sum: ['v', 'f', 't', 'a'], prod: ['v', 'f', 't', 'a'],
   int: ['f', 't', 'a', 'v'], der: ['v', 'a'],
-  for: ['v', 'r', 'b'], while: ['c', 'b'], str: ['s']
+  for: ['v', 'r', 'b'], while: ['c', 'b'], str: ['s'], vec: ['a']
 };
 
 // Átomos que se pegan al operando anterior (no son operandos por sí solos).
@@ -152,6 +152,7 @@ export const opPrecedence = v => LOW.has(v) ? 1 : ADD.has(v) ? 2 : (v === '·' |
 // ---------- Serialización ----------
 export function atomToJSON(a) {
   if (a.k === 'ch' || a.k === 'op') return [a.k === 'ch' ? 'c' : 'o', a.v];
+  if (a.k === 'ctl') return { k: 'ctl', x: JSON.parse(JSON.stringify(a.x)) };
   const o = { k: a.k, s: {} };
   if (a.k === 'mat') { o.nr = a.nr; o.nc = a.nc; }
   if (a.k === 'prog') o.n = a.n;
@@ -162,6 +163,7 @@ export const rowToJSON = r => r.items.map(atomToJSON);
 
 export function atomFromJSON(j) {
   if (Array.isArray(j)) return j[0] === 'c' ? ch(j[1]) : op(j[1]);
+  if (j.k === 'ctl') return { k: 'ctl', parent: null, x: JSON.parse(JSON.stringify(j.x)) };
   const rows = {};
   for (const [n, items] of Object.entries(j.s)) rows[n] = rowFromJSON(items);
   if (j.k === 'mat') return matrix(j.nr, j.nc, Array.from({ length: j.nr * j.nc }, (_, i) => rows['c' + i]));

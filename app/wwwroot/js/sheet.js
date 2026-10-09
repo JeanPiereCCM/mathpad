@@ -6,6 +6,7 @@ import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
 import { drawPlot } from './plot.js';
 import { makeControl, openControl } from './controls.js';
+import { newTableData, renderTable, readTable, tableItems, tableNames, addColumn, removeColumn } from './tables.js';
 import { spanishError } from './i18n.js';
 import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
 
@@ -132,6 +133,7 @@ export class Sheet {
     if (r.type === 'solve') return { ...base, f: Object.fromEntries(SOLVE_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
     if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
+    if (r.type === 'table') return { ...base, cols: r.cols };
     return base;
   }
 
@@ -143,6 +145,7 @@ export class Sheet {
     if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
     if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
+    if (r.type === 'table') r.cols = j.cols?.length ? JSON.parse(JSON.stringify(j.cols)) : newTableData();
     return r;
   }
 
@@ -421,6 +424,57 @@ export class Sheet {
     return this.addRegion({ id: newId(), type: 'plot', x, y, w: polar ? 260 : 320, h: polar ? 260 : 210, f, pf: polar ? { polar: true } : undefined });
   }
 
+  newTable(x, y) {
+    return this.addRegion({ id: newId(), type: 'table', x, y, cols: newTableData() });
+  }
+
+  renderTableRegion(r) {
+    const editing = this.editing?.table && this.editing.region === r;
+    r.el.replaceChildren(renderTable(r, editing, this.results));
+    const err = [...this.results].some(([k, v]) => k.startsWith(r.id + ':') && !v.ok);
+    r.el.classList.toggle('err', err);
+    this.applyRegionStyle(r);
+    if (!editing) return;
+    for (const inp of r.el.querySelectorAll('input')) {
+      inp.addEventListener('input', () => {
+        readTable(r, r.el);
+        this.commit(r.id);
+        this.requestCalc(300);
+        // al escribir en la última fila aparece otra vacía
+        const i = +inp.dataset.i;
+        if (inp.dataset.kind === 'val' && i === Math.max(...r.cols.map(c => c.vals.length)) - 1 && inp.value) this.refocusTable(r, inp);
+      });
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const j = +inp.dataset.j, kind = inp.dataset.kind, i = inp.dataset.i === undefined ? (kind === 'name' ? -2 : -1) : +inp.dataset.i;
+          const ni = i + (e.key === 'ArrowUp' ? -1 : 1);
+          const sel = ni === -2 ? `input[data-kind=name][data-j="${j}"]` : ni === -1 ? `input[data-kind=unit][data-j="${j}"]` : `input[data-kind=val][data-j="${j}"][data-i="${ni}"]`;
+          r.el.querySelector(sel)?.focus();
+        }
+      });
+    }
+  }
+
+  refocusTable(r, inp) {
+    const key = { kind: inp.dataset.kind, j: inp.dataset.j, i: inp.dataset.i, pos: inp.selectionStart };
+    this.renderTableRegion(r);
+    const el = r.el.querySelector(`input[data-kind=${key.kind}][data-j="${key.j}"]${key.i !== undefined ? `[data-i="${key.i}"]` : ''}`);
+    if (el) { el.focus(); el.setSelectionRange(key.pos, key.pos); }
+  }
+
+  tableColumn(add) {
+    const r = this.editing?.table ? this.editing.region : [...this.selected].find(x => x.type === 'table');
+    if (!r) return false;
+    if (this.editing?.table) readTable(r, r.el);
+    if (add) addColumn(r);
+    else removeColumn(r, r.cols.length - 1);
+    this.renderRegion(r);
+    this.commit();
+    this.requestCalc();
+    return true;
+  }
+
   newSolve(x, y) {
     const f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, newRow([program([newRow()])])]));
     return this.addRegion({ id: newId(), type: 'solve', x, y, f });
@@ -443,6 +497,7 @@ export class Sheet {
     else if (r.type === 'solve') this.renderSolve(r);
     else if (r.type === 'image') this.renderImage(r);
     else if (r.type === 'area') this.renderArea(r);
+    else if (r.type === 'table') this.renderTableRegion(r);
   }
 
   ctx(extra) { return { defined: this.defined || new Set(), styles: this.styles, ...extra }; }
@@ -828,6 +883,12 @@ export class Sheet {
       d.focus();
       placeCaret(d, point);
       d.addEventListener('input', () => { r.html = d.innerHTML; this.commit(r.id); this.layout(); });
+    } else if (r.type === 'table') {
+      this.editing = { region: r, table: true };
+      r.el.classList.add('editing');
+      this.renderTableRegion(r);
+      const target = point ? document.elementFromPoint(point.x, point.y) : null;
+      (target?.tagName === 'INPUT' ? target : r.el.querySelector('input[data-kind=val]'))?.focus();
     } else if (OWNER_TYPES.has(r.type)) {
       this.selected.add(r);
       this.refreshSelection();
@@ -863,6 +924,16 @@ export class Sheet {
     this.hideCaret();
     const r = ed.plot || ed.region;
     r.el?.classList.remove('editing');
+    if (ed.table) {
+      readTable(r, r.el);
+      this.renderTableRegion(r);
+      this.commit();
+      this.requestCalc();
+      this.layout();
+      this.placeCrosshair();
+      this.ui.onContext?.(this.contextKind());
+      return;
+    }
     if (ed.text) {
       const d = r.el.querySelector('.tx');
       r.html = cleanHtml(d?.innerHTML || '');
@@ -1026,6 +1097,7 @@ export class Sheet {
   definedNames() {
     const set = new Set();
     this.definedVars = new Set();
+    for (const r of this.regions) if (r.type === 'table') for (const n of tableNames(r)) { set.add(n); this.definedVars.add(n); }
     for (const r of this.regions) {
       if (r.type !== 'math') continue;
       const it = r.root.items;
@@ -1054,7 +1126,7 @@ export class Sheet {
     const seq = ++this.calcSeq || (this.calcSeq = 1);
     this.defined = this.definedNames();
     const ctx = this.calcCtx();
-    const ordered = this.regions.filter(r => r.type === 'math' || OWNER_TYPES.has(r.type))
+    const ordered = this.regions.filter(r => r.type === 'math' || r.type === 'table' || OWNER_TYPES.has(r.type))
       .sort((a, b) => (this.sortKey(a) - this.sortKey(b)) || (a.x - b.x));
     const items = [];
     const defs = new Map();
@@ -1069,6 +1141,8 @@ export class Sheet {
           if (r.disabled) continue;
           const sys = r.fmt?.unitSystem || this.settings.unitSystem;
           items.push({ id: r.id, type: 'math', expr: t.expr, system: t.show && !r.unit.items.length && sys !== 'none' ? sys : null });
+        } else if (r.type === 'table') {
+          if (!r.disabled) for (const it of tableItems(r, ctx)) { items.push(it); defs.set(it.id, it.expr.split(' = ')[0]); }
         } else if (r.type === 'solve' && !r.disabled) {
           items.push(this.solveItem(r, ctx));
         } else if (!r.disabled) {
@@ -1099,8 +1173,8 @@ export class Sheet {
     this.kinds = kinds;
     if (kindsChanged && pass < 1) return this.recalc(pass + 1);
     for (const r of this.regions) {
-      if (r.type !== 'math' && r.type !== 'plot') continue;
-      const pick = map => r.type === 'solve' ? [...map].filter(([k]) => k.startsWith(r.id + ':')) : map.get(r.id) ?? null;
+      if (r.type !== 'math' && r.type !== 'plot' && r.type !== 'solve' && r.type !== 'table') continue;
+      const pick = map => r.type === 'solve' || r.type === 'table' ? [...map].filter(([k]) => k.startsWith(r.id + ':')) : map.get(r.id) ?? null;
       const a = JSON.stringify(pick(prev)), b = JSON.stringify(pick(this.results));
       if (a !== b || r.renderedDefined !== this.definedKey()) {
         r.renderedDefined = this.definedKey();
@@ -1163,6 +1237,7 @@ export class Sheet {
       return;
     }
     if (r && this.editing?.text && this.editing.region === r) return;
+    if (r && this.editing?.table && this.editing.region === r) return;
     if (r && this.editing?.plot === r) {
       const f = e.target.closest?.('[data-field]');
       if (f) {
@@ -1273,6 +1348,10 @@ export class Sheet {
   onKeyDown(e) {
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
+    if (this.editing?.table) {
+      if (k === 'Escape') { e.preventDefault(); this.finishEditing(); }
+      return;
+    }
     if (this.editing?.text) {
       if (k === 'Escape') { e.preventDefault(); this.finishEditing(); }
       return;
@@ -1340,10 +1419,8 @@ export class Sheet {
     const printable = k.length === 1 && (!ctrl || alt);
     const consume = () => e.preventDefault();
 
-    if (ctrl && !alt && !printable) {
-      if (k === 'Enter') { consume(); return ed.matrixOp(e.shiftKey ? 'addCol' : 'addRow') || this.finishEditing(true); }
-      return;
-    }
+    if (ctrl && !alt && k === 'Enter') { consume(); return ed.matrixOp(e.shiftKey ? 'addCol' : 'addRow') || this.finishEditing(true); }
+    if (ctrl && !alt && k.length > 1) return;
     if (ctrl && !alt) {
       const kl = k.toLowerCase();
       const code = e.code;
@@ -1367,6 +1444,7 @@ export class Sheet {
         case 'c': if (ed.copy(false)) consume(); return;
         case 'x': if (ed.copy(true)) consume(); return;
         case 'v': consume(); return this.pasteInto(ed);
+        case '_': consume(); return ed.wrap('vec');
         case 'a': consume(); ed.set(ed.root, ed.root.items.length, ed.root.items.length ? { s: 0, e: ed.root.items.length, kind: 'select' } : null); return this.redrawCaret();
       }
       return;
@@ -1518,6 +1596,8 @@ export class Sheet {
       case 'plot': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y);
       case 'polar': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y, true);
       case 'solve': this.finishEditing(); return this.newSolve(this.crosshair.x, this.crosshair.y);
+      case 'table': this.finishEditing(); return this.newTable(this.crosshair.x, this.crosshair.y);
+      case 'tableCol': return this.tableColumn(args[0]);
       case 'op': return ed().insertOp(args[0]);
       case 'wrap': return ed().wrap(args[0]);
       case 'box': return ed().insertBox(args[0]);

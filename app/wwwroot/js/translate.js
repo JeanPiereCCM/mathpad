@@ -144,6 +144,9 @@ export function tr(items, ctx) {
       case 'prog':
         pushOperand(out, progExpr(a, ctx), 'x');
         break;
+      case 'vec':
+        pushOperand(out, `(${tr(a.rows.a.items, { ...ctx, vectorize: true })})`, 'x');
+        break;
       case 'ctl':
         pushOperand(out, controlValue(a, tr, ctx), 'x');
         break;
@@ -155,6 +158,14 @@ export function tr(items, ctx) {
         break;
     }
     i++;
+  }
+  // Mathcad: vector·vector es el producto escalar (salvo dentro de "vectorizar").
+  if (!ctx.vectorize) for (let k = 1; k + 1 < out.length; k++) {
+    const a = out[k - 1], o = out[k], b = out[k + 1];
+    if (a.o && b.o && !o.o && o.s === '*' && ctx.kinds?.get(a.s) === 'vector' && ctx.kinds?.get(b.s) === 'vector') {
+      out.splice(k - 1, 3, { o: true, s: `dot(${a.s}; ${b.s})`, kind: 'x' });
+      k--;
+    }
   }
   // Une: operandos seguidos = multiplicación implícita (5 m -> 5*m).
   let s = '';
