@@ -693,6 +693,8 @@ $('#st-calc').onclick = () => {
 };
 window.addEventListener('beforeunload', e => { if (!host && sheet.dirty) e.preventDefault(); });
 
+if (!host && location.hostname === 'localhost') import('./devtest.js');
+
 buildRibbon();
 bindSettings();
 updateTitle();

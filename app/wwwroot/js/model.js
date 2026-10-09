@@ -67,7 +67,7 @@ export function isEmptyBox(a) {
 }
 
 // ---------- Clasificación de caracteres ----------
-export const isLetter = c => /[\p{L}′″‴∞]/u.test(c);
+export const isLetter = c => /[\p{L}′″‴∞#]/u.test(c);
 export const isDigit = c => c >= '0' && c <= '9';
 export const isIdChar = a => a && a.k === 'ch' && (isLetter(a.v) || isDigit(a.v));
 
@@ -81,7 +81,7 @@ export function tokenizeChars(atoms) {
     const s = i;
     if (isLetter(c)) {
       i++;
-      while (i < atoms.length && (isLetter(atoms[i].v) || isDigit(atoms[i].v))) i++;
+      while (i < atoms.length && (isLetter(atoms[i].v) || isDigit(atoms[i].v) || atoms[i].v === '_')) i++;
       out.push({ type: 'id', s, e: i });
     } else if (isDigit(c) || c === '.') {
       i++;

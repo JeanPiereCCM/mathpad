@@ -31,6 +31,7 @@ export function tr(items, ctx) {
       for (const t of tokenizeChars(items.slice(i, j))) {
         let s = items.slice(i + t.s, i + t.e).map(x => x.v).join('');
         if (t.type === 'sym') s = s === '∞' ? 'inf' : s;
+        if (t.type === 'id') s = s.replace(/#/g, 'º');
         pushOperand(out, s, t.type === 'id' ? 'id' : 'num');
       }
       i = j;

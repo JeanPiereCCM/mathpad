@@ -1,6 +1,6 @@
 // La hoja: páginas A4, regiones (matemáticas, texto, gráfico, imagen), cruz de inserción,
 // selección, arrastre, deshacer y recálculo automático.
-import { newRow, box, rowToJSON, rowFromJSON, isLetter, isDigit } from './model.js';
+import { newRow, box, rowToJSON, rowFromJSON, isLetter, tokenizeChars } from './model.js';
 import { renderRow, valueNode, unitNode, m } from './render.js';
 import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
@@ -311,6 +311,7 @@ export class Sheet {
     }
     const err = out && !out.ok;
     r.el.classList.toggle('err', !!err);
+    r.el.style.background = r.style?.bg || '';
     let msg = r.el.querySelector('.errmsg');
     const wrap = document.createElement('div');
     wrap.className = 'mwrap';
@@ -601,6 +602,7 @@ export class Sheet {
 
   definedNames() {
     const set = new Set();
+    this.definedVars = new Set();
     for (const r of this.regions) {
       if (r.type !== 'math') continue;
       const it = r.root.items;
@@ -610,6 +612,7 @@ export class Sheet {
       try { name = tr(it.slice(0, k), { origin: 0 }); } catch { continue; }
       const base = name.split('(')[0].trim();
       set.add(base);
+      if (!name.includes('(')) this.definedVars.add(base);
       if (name.includes('(')) {
         const args = name.slice(name.indexOf('(') + 1, name.lastIndexOf(')')).split(';').map(s => s.trim());
         args.forEach(a => set.add(a));
@@ -687,7 +690,7 @@ export class Sheet {
     const val = k => r.f[k].items.length ? tr(r.f[k].items, ctx) : '';
     const num = s => { const v = parseFloat(s.replace(/[−–]/g, '-')); return /^-?[\d.]+(e-?\d+)?$/i.test(s.trim()) ? v : undefined; };
     const limits = { xmin: num(val('xmin')), xmax: num(val('xmax')), ymin: num(val('ymin')), ymax: num(val('ymax')) };
-    const free = x && /^[\p{L}][\p{L}\d_′]*$/u.test(x) && !this.defined.has(x);
+    const free = x && /^[\p{L}][\p{L}\d_′]*$/u.test(x) && !this.definedVars.has(x);
     if (free) {
       const xmin = val('xmin') || '-10', xmax = val('xmax') || '10';
       return { id: r.id, type: 'plot', ys, x, xMin: xmin, xMax: xmax, samples: Math.max(80, Math.round(r.w * 1.5)), limits, sampled: true };
@@ -967,9 +970,9 @@ export class Sheet {
       case '/': return ed.wrap('frac');
       case '^': return ed.wrap('sup');
       case '\\': return ed.wrap('sqrt');
-      case '(': { if (ed.sel) return ed.wrap('paren'); const b = makeBox('paren'); return ed.insertAtoms([b], b.rows.a); }
+      case '(': { ed.leaveSub(); if (ed.sel) return ed.wrap('paren'); const b = makeBox('paren'); return ed.insertAtoms([b], b.rows.a); }
       case ')': return this.closeParen(ed);
-      case '|': { if (ed.sel) return ed.wrap('abs'); const b = makeBox('abs'); return ed.insertAtoms([b], b.rows.a); }
+      case '|': { ed.leaveSub(); if (ed.sel) return ed.wrap('abs'); const b = makeBox('abs'); return ed.insertAtoms([b], b.rows.a); }
       case '[': return ed.wrap('idx');
       case ']': return this.closeParen(ed, 'idx');
       case '\'': return isLetterBefore(ed) ? ed.insertChar('′') : ed.wrap('paren');
@@ -1111,9 +1114,14 @@ export class Sheet {
 
 const makeBox = kind => box(kind);
 
+// ¿El cursor está justo después de un nombre (x, A1, f′)? Entonces "." es subíndice y "'" es prima.
 function isLetterBefore(ed) {
-  const a = ed.items[ed.pos - 1];
-  return a && a.k === 'ch' && (isLetter(a.v) || isDigit(a.v) && ed.items.slice(0, ed.pos).some(x => x.k === 'ch' && isLetter(x.v)));
+  const it = ed.items;
+  if (it[ed.pos - 1]?.k !== 'ch') return false;
+  let j = ed.pos - 1;
+  while (j > 0 && it[j - 1].k === 'ch') j--;
+  const toks = tokenizeChars(it.slice(j, ed.pos));
+  return toks[toks.length - 1].type === 'id';
 }
 
 function placeCaret(el, point) {

@@ -4,6 +4,9 @@ import { newRow, ch, op, box, matrix, program, rowToJSON } from './model.js';
 const kids = e => [...e.children];
 const chars = s => [...s].map(c => c === "'" ? ch('′') : c === '-' ? op('−') : ch(c));
 
+// Unidades de Mathcad que en Calcpad se escriben distinto.
+const UNIT_MAP = { tonnef: 'tf', tonf: 'tf', tonne: 't', gm: 'g', hr: 'h', sec: 's', kph: 'km/h', lbm: 'lb', liter: 'L', mL: 'mL' };
+
 const BOOL = { equal: '≡', lessThan: '<', greaterThan: '>', lessOrEqual: '≤', greaterOrEqual: '≥', notEqual: '≠', and: '∧', or: '∨' };
 
 export function importMcdx(xml, parts = {}) {
@@ -11,17 +14,31 @@ export function importMcdx(xml, parts = {}) {
   if (d.querySelector('parsererror')) throw new Error('El XML de la hoja de Mathcad está dañado.');
   const warnings = [];
   const regions = [];
-  for (const reg of d.getElementsByTagName('region')) {
-    const x = +reg.getAttribute('left') || 0, y = +reg.getAttribute('top') || 0;
-    const body = reg.firstElementChild;
-    if (!body) continue;
+  // Las regiones dentro de un área plegable tienen coordenadas relativas al área.
+  const list = [];
+  const collect = (container, ox, oy) => {
+    for (const reg of kids(container).filter(k => k.localName === 'region')) {
+      const x = ox + (+reg.getAttribute('left') || 0), y = oy + (+reg.getAttribute('top') || 0);
+      const body = reg.firstElementChild;
+      if (body?.localName === 'Area' || body?.localName === 'area') {
+        const inner = kids(body).find(k => k.localName === 'regions');
+        if (inner) collect(inner, x, y);
+      } else if (body) list.push({ x, y, body, reg });
+    }
+  };
+  const top = kids(d.documentElement).find(k => k.localName === 'regions');
+  if (top) collect(top, 0, 0);
+  for (const { x, y, body, reg } of list) {
     try {
       if (body.localName === 'math') {
         const ctx = { unit: [], warnings };
         const expr = kids(body).find(k => k.namespaceURI?.includes('math50'));
         if (!expr) continue;
         const atoms = conv(expr, ctx);
-        regions.push({ type: 'math', x, y, root: rowToJSON(newRow(atoms)), unit: rowToJSON(newRow(ctx.unit)) });
+        const fo = kids(body).find(k => k.localName === 'formattingOverride');
+        const bg = fo?.getAttribute('BackgroundColor');
+        const style = bg && /^#[0-9A-F]{8}$/i.test(bg) && !bg.startsWith('#00') ? { bg: '#' + bg.slice(3) } : undefined;
+        regions.push({ type: 'math', x, y, root: rowToJSON(newRow(atoms)), unit: rowToJSON(newRow(ctx.unit)), style });
       } else if (body.localName === 'text') {
         const idref = body.getAttribute('item-idref');
         let html = parts[idref]?.xaml ? xamlToHtml(parts[idref].xaml) : '';
@@ -51,6 +68,7 @@ function idAtoms(e) {
   };
   walk(e);
   main = main.trim();
+  if (e.getAttribute('labels') === 'UNIT' && UNIT_MAP[main]) main = UNIT_MAP[main];
   const out = chars(main).map(a => a.k === 'op' ? ch('_') : a);
   if (sub.trim()) out.push(box('sub', { s: [...sub.trim()].map(c => ch(c === "'" ? '′' : c)) }));
   return out;
@@ -87,6 +105,14 @@ function conv(e, ctx) {
     }
     case 'program': return [program(programLines(e, ctx))];
     case 'neg': return [op('−'), ...conv(k[0], ctx)];
+    case 'ComboBoxControl': {
+      // Lista desplegable de Mathcad: se toma el valor elegido por su factor de escala.
+      const vals = kids(k.find(x => x.localName === 'ComboBoxValues') || e);
+      const sel = vals[+e.getAttribute('SelectedRow') || 0];
+      const scale = k.find(x => x.localName === 'ComboBoxScaleFactors')?.firstElementChild;
+      const v = sel ? conv(sel, ctx) : [];
+      return scale ? [...v, ...conv(scale, ctx)] : v;
+    }
   }
   ctx.warnings.push(e.localName);
   return [ch('?')];

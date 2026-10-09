@@ -21,6 +21,8 @@ const RULES = [
   [/Scalar expected\.?/, 'Se esperaba un número, no un vector.'],
   [/Cannot evaluate.*/i, 'No se puede evaluar la expresión.'],
   [/Assignment.*not allowed.*/i, 'Aquí no se puede definir una variable.'],
+  [/Counter must be a single variable name\.?/, 'La variable de la integral o sumatoria debe ser un solo nombre.'],
+  [/The calculated units "(.+?)" are inconsistent with the target units "(.+?)"\.?/, 'El resultado está en «$1» y no se puede expresar en «$2».'],
   [/Root.*not found.*|bracket.*root.*/i, 'La raíz no está en el intervalo dado.']
 ];
 

@@ -50,6 +50,13 @@ export class MathEditor {
     }
   }
 
+  // Un operador escrito dentro de un subíndice literal sale de él (Mathcad).
+  leaveSub(v) {
+    if (v === ',' || this.row.parent?.k !== 'sub') return;
+    const c = this.row.parent;
+    this.set(c.parent, indexOf(c) + 1);
+  }
+
   deleteSelection() {
     if (this.sel?.kind === 'select') {
       removeRange(this.row, this.sel.s, this.sel.e);
@@ -69,6 +76,7 @@ export class MathEditor {
   }
 
   insertOp(v) {
+    this.leaveSub(v);
     if (v === ':=') {
       if (this.hasDefine() || this.row === this.region.unit) return;
       this.sel = null;
@@ -98,6 +106,7 @@ export class MathEditor {
   }
 
   evaluate() {
+    this.leaveSub();
     if (this.row === this.region.unit) return;
     this.sel = null;
     if (this.isEval()) { this.set(this.region.unit, this.region.unit.items.length); this.changed(); return; }
@@ -112,6 +121,7 @@ export class MathEditor {
 
   // Operadores que envuelven el operando subrayado: / √ ^ ( ) | [ ]
   wrap(kind) {
+    this.leaveSub();
     if (this.row === this.region.unit && !['frac', 'sup', 'paren'].includes(kind)) return;
     const [s, e] = this.range();
     const explicit = !!this.sel;
@@ -160,13 +170,14 @@ export class MathEditor {
   }
 
   insertBox(kind) {
+    this.leaveSub();
     const atoms = this.sel?.kind ? removeRange(this.row, this.sel.s, this.sel.e) : [];
     if (this.sel) this.pos = this.sel.s;
     this.sel = null;
     const a = box(kind);
     if (atoms.length) insertAt(a.rows.a, 0, atoms);
     insertAt(this.row, this.pos, [a]);
-    const first = kind === 'int' ? a.rows.a : kind === 'der' ? a.rows.v : a.rows[a.order[0]];
+    const first = a.rows[a.order[0]];
     this.set(first, 0);
     this.changed();
   }
@@ -241,8 +252,7 @@ export class MathEditor {
     const row = this.row;
     const cands = [[operandStart(row, this.pos), this.pos], [termStart(row, this.pos), this.pos], [0, row.items.length]];
     for (const [s, e] of cands) {
-      if (s <= cur[0] && e >= cur[1] && (s < cur[0] || e > cur[1] || !this.sel)) {
-        if (s === e) continue;
+      if (s <= cur[0] && e >= cur[1] && (s < cur[0] || e > cur[1])) {
         this.sel = { s, e, kind: 'expand' };
         this.pos = e;
         this.sheet.redrawCaret();

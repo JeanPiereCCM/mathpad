@@ -14,12 +14,19 @@ static class DevServer
         while (true)
         {
             var ctx = listener.GetContext();
-            try { Handle(ctx, root); }
-            catch (Exception e)
+            Task.Run(() =>
             {
-                ctx.Response.StatusCode = 500;
-                Write(ctx, Encoding.UTF8.GetBytes(e.ToString()), "text/plain");
-            }
+                try { Handle(ctx, root); }
+                catch (Exception e)
+                {
+                    try
+                    {
+                        ctx.Response.StatusCode = 500;
+                        Write(ctx, Encoding.UTF8.GetBytes(e.Message), "text/plain");
+                    }
+                    catch { try { ctx.Response.Abort(); } catch { } }
+                }
+            });
         }
     }
 
@@ -32,10 +39,12 @@ static class DevServer
             Write(ctx, Encoding.UTF8.GetBytes(Engine.Calculate(r.ReadToEnd())), "application/json");
             return;
         }
-        if (path == "/api/mcdx" && ctx.Request.HttpMethod == "POST")
+        if (path == "/api/mcdx")
         {
             using var ms = new MemoryStream();
-            ctx.Request.InputStream.CopyTo(ms);
+            var local = ctx.Request.QueryString["path"];
+            if (local is not null) using (var f = File.OpenRead(local)) f.CopyTo(ms);
+            else ctx.Request.InputStream.CopyTo(ms);
             ms.Position = 0;
             Write(ctx, Encoding.UTF8.GetBytes(McdxReader.Read(ms).ToJsonString()), "application/json");
             return;
