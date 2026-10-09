@@ -1,6 +1,7 @@
 // Dibuja las expresiones con MathML (fracciones, raíces y paréntesis los acomoda el navegador).
 import { tokenizeChars, SLOTS } from './model.js';
 import { subText, KEYWORDS, stringOf } from './translate.js';
+import { renderControl } from './controls.js';
 
 const NS = 'http://www.w3.org/1998/Math/MathML';
 
@@ -152,6 +153,7 @@ function renderBox(a, ctx) {
       return m('mrow', null,
         m('mfrac', null, m('mi', { mathvariant: 'normal' }, 'd'), m('mrow', null, m('mi', { mathvariant: 'normal' }, 'd'), R(a, 'v', ctx))),
         R(a, 'a', ctx));
+    case 'ctl': return renderControl(a, m);
     case 'str': {
       const r = renderRow(a.rows.s, { ...ctx, str: true });
       return m('mrow', { class: 'str' }, m('mo', { lspace: '0', rspace: '0' }, '"'), r, m('mo', { lspace: '0', rspace: '0' }, '"'));

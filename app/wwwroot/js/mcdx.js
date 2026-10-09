@@ -130,12 +130,15 @@ function conv(e, ctx) {
     case 'neg': return [op('−'), ...conv(k[0], ctx)];
     case 'imag': return [...chars(e.textContent.trim()), ch('i')];
     case 'ComboBoxControl': {
-      // Lista desplegable de Mathcad: se toma el valor elegido por su factor de escala.
+      // Lista desplegable de Mathcad: cada opción es valor × factor de escala (unidad).
       const vals = kids(k.find(x => x.localName === 'ComboBoxValues') || e);
-      const sel = vals[+e.getAttribute('SelectedRow') || 0];
+      const names = kids(k.find(x => x.localName === 'ComboBoxRowNames') || e).map(x => x.textContent);
       const scale = k.find(x => x.localName === 'ComboBoxScaleFactors')?.firstElementChild;
-      const v = sel ? conv(sel, ctx) : [];
-      return scale ? [...v, ...conv(scale, ctx)] : v;
+      const options = vals.map((v, i) => {
+        const atoms = [...(scale ? [box('paren', { a: conv(v, ctx) })] : conv(v, ctx)), ...(scale ? conv(scale, ctx) : [])];
+        return { label: names[i] ?? String(i + 1), v: rowToJSON(newRow(atoms)) };
+      });
+      return [{ k: 'ctl', parent: null, x: { type: 'combo', sel: +e.getAttribute('SelectedRow') || 0, options } }];
     }
   }
   ctx.warnings.push(e.localName);

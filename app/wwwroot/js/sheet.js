@@ -5,6 +5,7 @@ import { renderRow, valueNode, unitNode, m } from './render.js';
 import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
 import { drawPlot } from './plot.js';
+import { makeControl, openControl } from './controls.js';
 import { spanishError } from './i18n.js';
 import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
 
@@ -991,6 +992,19 @@ export class Sheet {
     try { return tr(atoms, this.calcCtx()); } catch { return ''; }
   }
 
+  findAtom(r, pred) {
+    const rows = [r.root, r.unit, ...(r.f ? Object.values(r.f) : [])].filter(Boolean);
+    const walk = row => {
+      for (const a of row.items) {
+        if (pred(a)) return a;
+        if (a.rows) for (const n of a.order) { const f = walk(a.rows[n]); if (f) return f; }
+      }
+      return null;
+    };
+    for (const row of rows) { const f = walk(row); if (f) return f; }
+    return null;
+  }
+
   // Inserta o quita espacio vertical debajo de la cruz.
   shiftBelow(dy) {
     const y0 = this.crosshair.y;
@@ -1047,7 +1061,9 @@ export class Sheet {
     for (const r of ordered) {
       try {
         if (r.type === 'math') {
+          ctx.odes = [];
           const t = regionExpr(r, ctx);
+          for (const o of ctx.odes) items.push(o);
           if (!t) continue;
           if (t.define) defs.set(r.id, t.name.split('(')[0].trim());
           if (r.disabled) continue;
@@ -1056,7 +1072,9 @@ export class Sheet {
         } else if (r.type === 'solve' && !r.disabled) {
           items.push(this.solveItem(r, ctx));
         } else if (!r.disabled) {
+          ctx.odes = [];
           const p = this.plotItem(r, ctx);
+          for (const o of ctx.odes) items.push(o);
           if (p) items.push(p);
         }
       } catch (e) {
@@ -1128,6 +1146,11 @@ export class Sheet {
     if (e.button !== 0) return;
     const pt = this.eventPoint(e);
     const r = this.regionOf(e.target);
+    const ctlEl = e.target.closest?.('.ctl');
+    if (r && ctlEl) {
+      const a = this.findAtom(r, x => x.el === ctlEl);
+      if (a) { e.preventDefault(); e.stopPropagation(); openControl(this, r, a, ctlEl, window.mathpad); return; }
+    }
     const resize = e.target.classList?.contains('resize');
     if (resize && r) return this.startResize(e, r, pt);
 
@@ -1506,6 +1529,20 @@ export class Sheet {
       case 'keyword': return ed().insertKeyword(args[0]);
       case 'loop': return ed().insertLoop(args[0]);
       case 'string': return ed().insertString();
+      case 'column': {
+        const e = ed();
+        e.wrap('sup');
+        e.insertOp('<');
+        e.insertOp('>');
+        e.left();
+        return;
+      }
+      case 'control': {
+        const e = ed();
+        if (!e.hasDefine()) { e.insertOp(':='); }
+        e.insertAtoms([makeControl(args[0])]);
+        return;
+      }
       case 'line': return this.editing?.editor?.addProgramLine();
       case 'func': {
         const e = ed();

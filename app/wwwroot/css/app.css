@@ -228,3 +228,14 @@ math.mp mtable.loop mtd.loopbody { padding-left: 1em; }
 .solveblock math.mp mtable.prog { border-left: 0; }
 math.mp mtext.lerr { color: var(--err); font: 12px "Segoe UI", sans-serif; }
 .region.solve.err .solveblock { border-color: var(--err); }
+
+/* ---------- controles ---------- */
+math.mp .ctl mtext { font: 13px "Segoe UI", sans-serif; color: #1f2328; background: #f4f7fc; border: 1px solid #9fb3d1; border-radius: 3px; padding: 0 5px; cursor: pointer; }
+math.mp .ctl-check mtext { background: none; border: 0; font-size: 14px; }
+.ctlpop { position: fixed; z-index: 200; background: #fff; border: 1px solid #c7ccd3; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 4px 0; font: 12.5px "Segoe UI", sans-serif; min-width: 120px; }
+.ctlpop button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 12px; }
+.ctlpop button:hover, .ctlpop button.on { background: var(--accent-soft); }
+.ctlpop button.edit { border-top: 1px solid #e5e8ec; color: var(--accent); }
+.ctlpop .row { display: flex; gap: 6px; align-items: center; padding: 4px 10px; }
+.ctlpop input[type=number] { width: 56px; }
+@media print { math.mp .ctl mtext { background: none; border: 0; } }

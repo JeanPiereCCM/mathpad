@@ -86,6 +86,9 @@ const I = {
   help: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#eef4fc" stroke="#1f5fae" stroke-width="1.5"/><text x="11.5" y="22" font-family="Segoe UI" font-weight="700" font-size="16" fill="#1f5fae">?</text></svg>',
   area: '<svg viewBox="0 0 32 32"><path d="M3 8h26M3 24h26" stroke="#9fb3d1" stroke-width="2"/><rect x="5" y="4" width="12" height="8" rx="4" fill="#f4f7fc" stroke="#2b4a7a"/><path d="M8 7l3 2-3 2" fill="#2b4a7a"/><path d="M7 15h12M7 19h8" stroke="#6b7280" stroke-width="1.5"/></svg>',
   solve: '<svg viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="24" rx="2" fill="#fff" stroke="#1f5fae" stroke-width="1.4"/><path d="M4 12h24M4 20h24" stroke="#9fb3d1"/><text x="7" y="10.5" font-family="Cambria Math,serif" font-style="italic" font-size="7" fill="#1f2328">x≔1</text><text x="7" y="18.5" font-family="Cambria Math,serif" font-size="7" fill="#1f2328">f(x)=0</text><text x="7" y="26.5" font-family="Cambria Math,serif" font-size="7" fill="#c0392b">find(x)</text></svg>',
+  combo: '<svg viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="13" rx="2" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M21 9v13" stroke="#4b5563"/><path d="M23 14l2.5 3 2.5-3" fill="#1f5fae"/><path d="M7 15.5h10" stroke="#1f2328" stroke-width="1.6"/></svg>',
+  check: '<svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" rx="3" fill="#fff" stroke="#4b5563" stroke-width="1.6"/><path d="M10 16l4 4 8-9" fill="none" stroke="#2e7d32" stroke-width="2.6"/></svg>',
+  slider: '<svg viewBox="0 0 32 32"><path d="M4 16h24" stroke="#9aa3ad" stroke-width="3" stroke-linecap="round"/><path d="M4 16h13" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="16" r="5" fill="#fff" stroke="#1f5fae" stroke-width="2"/></svg>',
   page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
   hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
   find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -158,6 +161,18 @@ const TABS = [
     ]
   },
   {
+    name: 'Entrada/salida', groups: [
+      {
+        label: 'Controles', items: [
+          B('combo', 'Lista desplegable', cmd('control', 'combo'), 'Escriba el nombre, luego este botón: x ≔ [lista]. Clic en la lista para elegir o editar opciones'),
+          B('check', 'Casilla', cmd('control', 'check'), 'Vale 1 marcada y 0 sin marcar'),
+          B('slider', 'Deslizador', cmd('control', 'slider'), 'Valor numérico que se elige deslizando')
+        ]
+      },
+      { label: 'Cómo se usa', html: '<div style="max-width:380px;line-height:1.35;color:#4b5563;padding-top:4px">Escriba el nombre de la variable (por ejemplo <i>d</i>) y pulse un control: queda <i>d ≔ [control]</i>. Después, un clic sobre el control cambia su valor y la hoja se recalcula.</div>' }
+    ]
+  },
+  {
     name: 'Matrices', groups: [
       { label: 'Insertar', items: [B('matrix', 'Matriz', () => matrixDialog(), 'Insertar matriz o vector (Ctrl+M)')] },
       {
@@ -173,7 +188,7 @@ const TABS = [
           S('Mᵀ', 'Transpuesta', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertChar('T'); }),
           S('M⁻¹', 'Inversa', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertOp('−'); e.insertChar('1'); }),
           S('|M|', 'Determinante', cmd('wrap', 'abs')),
-          S('Mᵢ', 'Elemento  ( [ )', cmd('wrap', 'idx')), S('×', 'Producto vectorial', cmd('op', '×')), S('·', 'Producto', cmd('op', '·'))
+          S('Mᵢ', 'Elemento  ( [ )', cmd('wrap', 'idx')), S('M⟨j⟩', 'Columna j de la matriz (Ctrl+6 en Mathcad)', cmd('column')), S('×', 'Producto vectorial', cmd('op', '×')), S('·', 'Producto', cmd('op', '·'))
         ]
       },
       {
@@ -195,7 +210,13 @@ const TABS = [
         label: 'Frecuentes', grid: ['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min', 'if', 'floor', 'ceil', 'round']
           .map(f => ({ t: 'smt', label: f, action: cmd('func', f, f === 'if' ? 3 : 1) }))
       },
-      { label: 'Resolver', grid: [{ t: 'smt', label: 'root(f(x), x, a, b)', title: 'Raíz de f(x) entre a y b', action: cmd('func', 'root', 4) }] }
+      {
+        label: 'Resolver', grid: [
+          { t: 'smt', label: 'root(f(x), x, a, b)', title: 'Raíz de f(x) entre a y b', action: cmd('func', 'root', 4) },
+          { t: 'smt', label: 'rkfixed(y, x1, x2, n, D)', title: 'Ecuación diferencial y′ = D(x, y) con Runge-Kutta: devuelve la tabla [x, y]', action: cmd('func', 'rkfixed', 5) },
+          { t: 'smt', label: 'Bloque de solución', title: 'find / minerr / maximize / minimize', action: cmd('solve') }
+        ]
+      }
     ]
   },
   {
@@ -725,7 +746,10 @@ function startRecovery() {
   }, 60000);
 }
 
-window.addEventListener('beforeunload', e => { if (!host && sheet.dirty) e.preventDefault(); });
+window.addEventListener('beforeunload', e => {
+  try { localStorage.removeItem(RECOVERY_KEY); } catch { }
+  if (!host && sheet.dirty) e.preventDefault();
+});
 
 if (!host && location.hostname === 'localhost') import('./devtest.js');
 

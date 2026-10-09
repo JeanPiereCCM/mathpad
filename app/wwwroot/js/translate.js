@@ -1,6 +1,7 @@
 // Traduce las filas visuales a la sintaxis de Calcpad (el motor).
 import { tokenizeChars, isIdChar } from './model.js';
 import { compileProgram, isSimpleProgram } from './programs.js';
+import { controlValue } from './controls.js';
 
 // Nombres de Mathcad que en Calcpad se llaman distinto.
 const FN_MAP = {
@@ -74,6 +75,13 @@ export function tr(items, ctx) {
         const e = tr(a.rows.e.items, ctx);
         if (!l) { pushOperand(out, `(${e})`, 'x'); break; }
         const kind = ctx.kinds?.get(l.s);
+        const ei = a.rows.e.items;
+        if (ei.length >= 2 && ei[0].k === 'op' && ei[0].v === '<' && ei[ei.length - 1].k === 'op' && ei[ei.length - 1].v === '>') {
+          const j = tr(ei.slice(1, -1), ctx);
+          l.s = `col(${l.s}; ${j}${ctx.origin === 0 ? ' + 1' : ''})`;
+          l.kind = 'x';
+          break;
+        }
         if (e === 'T' && (kind === 'matrix' || kind === 'vector' || !ctx.defined?.has('T'))) { l.s = `transp(${l.s})`; l.kind = 'x'; }
         else if ((e === '-1' || e === '(-1)') && (kind === 'matrix' || l.mat)) { l.s = `inverse(${l.s})`; l.kind = 'x'; }
         else { l.s = `${l.s}^${simple(e) ? e : `(${e})`}`; l.kind = 'x'; }
@@ -136,6 +144,9 @@ export function tr(items, ctx) {
       case 'prog':
         pushOperand(out, progExpr(a, ctx), 'x');
         break;
+      case 'ctl':
+        pushOperand(out, controlValue(a, tr, ctx), 'x');
+        break;
       case 'str':
         pushOperand(out, numLiteral(stringValue(a.rows.s.items.map(x => x.v || '').join(''))), 'x');
         break;
@@ -174,7 +185,15 @@ export function splitTop(items) {
   return parts;
 }
 
+let odeSeq = 0;
 function callExpr(name, args, ctx) {
+  const low = name.toLowerCase();
+  if ((low === 'rkfixed' || low === 'rkadapt') && args.length === 5 && ctx.odes) {
+    const [y0, x1, x2, n, fn] = args.map(p => tr(p, ctx));
+    const id = 'qOde' + (++odeSeq);
+    ctx.odes.push({ id, type: 'ode', ode: { y0, x1, x2, n, fn, method: low } });
+    return id;
+  }
   if (name === 'root' && args.length === 4) {
     const [f, x, lo, hi] = args.map(p => tr(p, ctx));
     return `$Root{${f} = 0 @ ${x} = ${lo} : ${hi}}`;

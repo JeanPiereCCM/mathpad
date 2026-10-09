@@ -21,6 +21,7 @@ namespace Calcpad.Core
         public VisualLine[] Guesses { get; set; }
         public VisualConstraint[] Constraints { get; set; }
         public VisualSolverLine[] Solvers { get; set; }
+        public VisualOdeData Ode { get; set; }
     }
 
     public sealed class VisualTrace
@@ -85,6 +86,8 @@ namespace Calcpad.Core
                 {
                     if (item.Type == "plot")
                         Plot(parser, item, o, ++plotIndex);
+                    else if (item.Type == "ode")
+                        VisualOde.Run(parser, item, o);
                     else if (!string.IsNullOrWhiteSpace(item.Expr))
                     {
                         try
