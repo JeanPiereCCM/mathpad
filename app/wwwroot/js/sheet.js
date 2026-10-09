@@ -1084,7 +1084,7 @@ export class Sheet {
     this.ui.onCalc?.('busy');
     let outs;
     try {
-      outs = await this.bridge.calc({ settings: { degrees: this.settings.degrees, prelude: ['g = 9.80665m/s^2'] }, items });
+      outs = await this.bridge.calc({ settings: { degrees: this.settings.degrees, prelude: ['g = 9.80665m/s^2'], baseDir: this.docDir || null }, items });
     } catch (e) {
       this.ui.onCalc?.('error', String(e.message || e));
       return;

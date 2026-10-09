@@ -22,6 +22,7 @@ namespace Calcpad.Core
         public VisualConstraint[] Constraints { get; set; }
         public VisualSolverLine[] Solvers { get; set; }
         public VisualOdeData Ode { get; set; }
+        public VisualFileData File { get; set; }
     }
 
     public sealed class VisualTrace
@@ -52,6 +53,7 @@ namespace Calcpad.Core
         public int Degrees { get; set; } = 1;
         public bool Complex { get; set; }
         public string[] Prelude { get; set; }
+        public string BaseDir { get; set; }
     }
 
     public static class VisualEvaluator
@@ -88,6 +90,8 @@ namespace Calcpad.Core
                         Plot(parser, item, o, ++plotIndex);
                     else if (item.Type == "ode")
                         VisualOde.Run(parser, item, o);
+                    else if (item.Type == "file")
+                        VisualFiles.Run(parser, item, o, settings.BaseDir);
                     else if (!string.IsNullOrWhiteSpace(item.Expr))
                     {
                         try

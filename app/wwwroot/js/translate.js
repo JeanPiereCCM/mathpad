@@ -186,8 +186,22 @@ export function splitTop(items) {
 }
 
 let odeSeq = 0;
+const strArg = atoms => atoms.length === 1 && atoms[0].k === 'str' ? atoms[0].rows.s.items.map(x => x.v || '').join('') : null;
 function callExpr(name, args, ctx) {
   const low = name.toLowerCase();
+  // archivos: READEXCEL("datos.xlsx", "Hoja1!A1:C10"), READCSV("f.csv"), WRITEEXCEL("f.xlsx", M)…
+  if (/^(readexcel|readcsv|readprn|readfile|writeexcel|writecsv|writeprn)$/.test(low) && ctx.odes) {
+    const path = strArg(args[0] || []);
+    if (path === null) throw new Error('El nombre del archivo va entre comillas: ' + name + '("archivo.xlsx")');
+    const id = 'qFile' + (++odeSeq);
+    const op = low === 'readfile' ? 'readcsv' : low;
+    if (op.startsWith('read')) {
+      ctx.odes.push({ id, type: 'file', file: { op, path, range: args[1] ? strArg(args[1]) : null } });
+      return id;
+    }
+    ctx.odes.push({ id, type: 'file', file: { op, path, expr: tr(args[1] || [], ctx) } });
+    return '1';
+  }
   if ((low === 'rkfixed' || low === 'rkadapt') && args.length === 5 && ctx.odes) {
     const [y0, x1, x2, n, fn] = args.map(p => tr(p, ctx));
     const id = 'qOde' + (++odeSeq);

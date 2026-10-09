@@ -59,6 +59,7 @@ const sheet = new Sheet($('#scroller'), bridge, ui);
 window.sheet = sheet;
 
 function updateTitle() {
+  sheet.docDir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : null;
   const t = doc.name + (sheet.dirty ? ' •' : '');
   $('#doctitle').textContent = t;
   document.title = t + ' — MathPad';
