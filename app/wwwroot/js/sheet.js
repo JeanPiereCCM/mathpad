@@ -366,6 +366,11 @@ export class Sheet {
     return false;
   }
 
+  // Lo que se mueve con el área: lo asignado a ella y, si está abierta, lo que queda entre sus líneas.
+  areaChildren(a) {
+    return this.regions.filter(r => r !== a && (this.inArea(r, a) || (!a.collapsed && !r.area && r.type !== 'area' && r.y > a.y && r.y < a.y + a.h)));
+  }
+
   toggleArea(a) {
     this.finishEditing();
     if (!a.collapsed) {
@@ -415,7 +420,11 @@ export class Sheet {
     a.el.style.width = PAGE.cw + 'px';
     a.el.style.height = a.collapsed ? '0' : a.h + 'px';
     a.el.classList.toggle('open', !a.collapsed);
+    // las líneas del área son lo único que se agarra para moverla (lo de dentro se mueve aparte)
+    const edge = cls => { const d = document.createElement('div'); d.className = 'areaedge ' + cls; d.title = 'Arrastre para mover el área con su contenido'; a.el.append(d); };
+    edge('top');
     if (!a.collapsed) {
+      edge('bottom');
       const h = document.createElement('div');
       h.className = 'resize areah';
       h.title = 'Arrastre para cambiar el alto del área';
@@ -1082,7 +1091,8 @@ export class Sheet {
   hideCaret() {
     this.caretEl?.remove();
     this.ulineEl?.remove();
-    this.caretEl = this.ulineEl = null;
+    this.selEl?.remove();
+    this.caretEl = this.ulineEl = this.selEl = null;
   }
 
   redrawCaret() {
@@ -1094,8 +1104,10 @@ export class Sheet {
       this.caretEl.className = 'caret';
       this.ulineEl = document.createElement('div');
       this.ulineEl.className = 'uline';
+      this.selEl = document.createElement('div');
+      this.selEl.className = 'selbox';
     }
-    if (this.caretEl.parentNode !== host) host.append(this.caretEl, this.ulineEl);
+    if (this.caretEl.parentNode !== host) host.append(this.selEl, this.caretEl, this.ulineEl);
     const g = ed.caretGeometry();
     const hb = host.getBoundingClientRect();
     const z = this.zoom;
@@ -1105,6 +1117,8 @@ export class Sheet {
     const ul = X(g.left), ur = X(g.right);
     Object.assign(this.ulineEl.style, { left: Math.min(ul, X(g.x)) + 'px', top: bottom + 1 + 'px', width: Math.max(Math.abs(ur - ul), 6) + 'px' });
     this.ulineEl.classList.toggle('selected', !!g.selected);
+    // selección explícita (ratón, Shift+flechas): fondo azul como Mathcad
+    Object.assign(this.selEl.style, { display: g.selected ? 'block' : 'none', left: ul - 1 + 'px', top: top - 1 + 'px', width: ur - ul + 2 + 'px', height: bottom - top + 2 + 'px' });
     this.caretEl.classList.remove('blink');
     void this.caretEl.offsetWidth;
     this.caretEl.classList.add('blink');
@@ -1314,6 +1328,7 @@ export class Sheet {
   // ---------- eventos ----------
   bindEvents() {
     this.paper.addEventListener('mousedown', e => this.onMouseDown(e));
+    this.paper.addEventListener('mousemove', e => this.onHover(e));
     this.paper.addEventListener('dblclick', e => {
       const r = this.regionOf(e.target);
       if (r?.type === 'text' && this.editing?.region !== r) this.startEditing(r, { x: e.clientX, y: e.clientY });
@@ -1351,35 +1366,31 @@ export class Sheet {
     }
     if (resize && r) return this.startResize(e, r, pt);
 
-    if (r && this.editing?.region === r && r.type === 'math') {
-      e.preventDefault();
-      this.editing.editor.clickAt(e.clientX, e.clientY);
-      this.editing.editor.sel = null;
-      this.redrawCaret();
-      return;
-    }
-    if (r && this.editing?.text && this.editing.region === r) return;
-    if (r && this.editing?.table && this.editing.region === r) return;
-    if (r && this.editing?.plot === r) {
+    // Región en edición: dentro se coloca el cursor o se selecciona; en el borde se arrastra.
+    const edited = this.editing ? (this.editing.plot || this.editing.region) : null;
+    const onEdge = r && this.onEdge(e, r);
+    if (r && r === edited && !onEdge) {
+      if (this.editing.text || this.editing.table) return;   // lo maneja el navegador
       const f = e.target.closest?.('[data-field]');
-      if (f) {
+      if (this.editing.plot && f && this.editing.region.field !== f.dataset.field) {
         e.preventDefault();
-        if (this.editing.region.field === f.dataset.field) this.editing.editor.clickAt(e.clientX, e.clientY), this.redrawCaret();
-        else this.editPlotField(r, f.dataset.field, { x: e.clientX, y: e.clientY });
-        return;
+        return this.editPlotField(r, f.dataset.field, { x: e.clientX, y: e.clientY });
       }
+      if (!this.editing.plot || f) return this.startMathSelect(e, this.editing.editor);
+      // fondo de un gráfico en edición: se arrastra como cualquier región
     }
     e.preventDefault();
     if (r) {
-      if (e.shiftKey || e.ctrlKey) {
+      if ((e.shiftKey || e.ctrlKey) && !onEdge) {
         this.finishEditing();
         this.selected.has(r) ? this.selected.delete(r) : this.selected.add(r);
         this.refreshSelection();
         return;
       }
       let group = this.selected.has(r) && this.selected.size > 1 ? [...this.selected] : [r];
-      if (r.type === 'area') group = [r, ...this.regions.filter(c => this.inArea(c, r))];
-      this.dragRegions(e, group, pt, () => this.startEditing(r, { x: e.clientX, y: e.clientY }));
+      if (r.type === 'area') group = [r, ...this.areaChildren(r)];
+      const onClick = r === edited ? null : () => this.startEditing(r, { x: e.clientX, y: e.clientY });
+      this.dragRegions(e, group, pt, onClick);
       return;
     }
     this.finishEditing();
@@ -1388,16 +1399,56 @@ export class Sheet {
     this.startMarquee(e, pt);
   }
 
+  // ¿El puntero está en la banda del borde de la región (donde se agarra para moverla)?
+  onEdge(e, r) {
+    if (e.target.classList?.contains('resize') || e.target.closest?.('.areabar')) return false;
+    if (r.type === 'area') return !!e.target.closest?.('.areaedge');
+    const b = r.el.getBoundingClientRect();
+    const x = e.clientX, y = e.clientY;
+    if (x < b.left || x > b.right || y < b.top || y > b.bottom) return false;
+    const band = Math.min(6 * this.zoom, b.height * 0.3);
+    return x < b.left + band || x > b.right - band || y < b.top + band || y > b.bottom - band;
+  }
+
+  // Cursor "mover" cuando el puntero pasa por el borde de una región.
+  onHover(e) {
+    const r = this.regionOf(e.target);
+    const edge = r && r.type !== 'area' && !e.buttons && this.onEdge(e, r);
+    if (this.edgeEl && this.edgeEl !== r?.el) { this.edgeEl.classList.remove('edge'); this.edgeEl = null; }
+    if (r) r.el.classList.toggle('edge', !!edge);
+    this.edgeEl = edge ? r.el : null;
+  }
+
+  // Clic, arrastre, Shift+clic, doble y triple clic dentro de la expresión en edición.
+  startMathSelect(e, ed) {
+    e.preventDefault();
+    const x = e.clientX, y = e.clientY;
+    if (e.detail >= 3) return ed.selectAll();
+    if (e.detail === 2) return ed.selectOperandAt(x, y);
+    if (e.shiftKey) return ed.extendTo(x, y);
+    ed.clickAt(x, y);
+    ed.sel = null;
+    this.redrawCaret();
+    const anchor = { row: ed.row, pos: ed.pos };
+    let moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - x, ev.clientY - y) < 3) return;
+      moved = true;
+      if (this.editing?.editor === ed) ed.extendTo(ev.clientX, ev.clientY, anchor);
+    };
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
   dragRegions(e, group, start, onClick) {
     group = group.filter(r => !this.isLocked(r));
     if (!group.length) return onClick?.();
     const orig = group.map(r => ({ r, x: r.x, y: r.y, s: this.toScreen(r.x, r.y) }));
-    let moved = false;
-    const move = ev => {
-      const p = this.eventPoint(ev);
+    let moved = false, last = e;
+    const apply = () => {
+      const p = this.eventPoint(last);
       const dx = p.sx - start.sx, dy = p.sy - start.sy;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved) { moved = true; if (this.editing && !group.includes(this.editing.region)) this.finishEditing(); document.body.classList.add('dragging'); }
       for (const o of orig) {
         const c = this.fromScreen(o.s.left + dx, o.s.top + dy);
         o.r.x = snap(c.x); o.r.y = snap(c.y);
@@ -1405,12 +1456,44 @@ export class Sheet {
       }
       if (this.editing) this.redrawCaret();
     };
+    const move = ev => {
+      last = ev;
+      const p = this.eventPoint(ev);
+      if (!moved && Math.hypot(p.sx - start.sx, p.sy - start.sy) < 4) return;
+      if (!moved) {
+        moved = true;
+        const cur = this.editing && (this.editing.plot || this.editing.region);
+        if (cur && !group.includes(cur)) this.finishEditing();
+        for (const s of [...this.selected]) if (!group.includes(s)) this.selected.delete(s);
+        this.refreshSelection();
+        document.body.classList.add('dragging');
+      }
+      apply();
+    };
+    // cerca del borde de la ventana, la hoja se desplaza sola
+    const tick = () => {
+      if (!moved) return;
+      const s = this.scroller.getBoundingClientRect(), m = 30;
+      let d = 0;
+      if (last.clientY > s.bottom - m) d = Math.min(30, last.clientY - (s.bottom - m));
+      else if (last.clientY < s.top + m) d = -Math.min(30, s.top + m - last.clientY);
+      if (!d) return;
+      const before = this.scroller.scrollTop;
+      this.scroller.scrollTop += d;
+      if (this.scroller.scrollTop !== before) apply();
+      else if (d > 0) this.paper.style.height = (this.paper.offsetHeight + 40) + 'px';   // deja sitio para seguir bajando
+    };
+    const timer = setInterval(tick, 40);
     const up = () => {
+      clearInterval(timer);
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       document.body.classList.remove('dragging');
-      if (moved) { this.commit(); this.requestCalc(); this.layout(); }
-      else onClick?.();
+      if (moved) {
+        if (!this.editing && !this.selected.size) { this.selected.add(group[0]); this.refreshSelection(); }
+        this.pageCount = -1;
+        this.commit(); this.requestCalc(); this.layout();
+      } else onClick?.();
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
@@ -1484,20 +1567,7 @@ export class Sheet {
     if (this.selected.size) {
       if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return this.deleteSelected(); }
       if (k === 'Escape') { this.selected.clear(); this.refreshSelection(); return; }
-      if (k.startsWith('Arrow')) {
-        e.preventDefault();
-        const d = (e.shiftKey ? 4 : 1) * GRID;
-        for (const r of this.selected) {
-          if (k === 'ArrowLeft') r.x = Math.max(0, r.x - d);
-          if (k === 'ArrowRight') r.x = Math.min(PAGE.cw - 10, r.x + d);
-          if (k === 'ArrowUp') r.y = Math.max(0, r.y - d);
-          if (k === 'ArrowDown') r.y += d;
-          this.placeRegion(r);
-        }
-        this.commit('nudge');
-        this.requestCalc();
-        return;
-      }
+      if (k.startsWith('Arrow')) { e.preventDefault(); return this.nudge([...this.selected], k, e.shiftKey); }
       if (k === 'Enter' && this.selected.size === 1) { e.preventDefault(); return this.startEditing([...this.selected][0]); }
       if (!ctrl && k.length === 1) { this.selected.clear(); this.refreshSelection(); }
       else return;
@@ -1535,6 +1605,27 @@ export class Sheet {
     }
   }
 
+  // Mueve regiones un paso de rejilla (Ctrl+flechas; con Shift, cuatro pasos).
+  nudge(list, key, big) {
+    list = list.filter(r => !this.isLocked(r));
+    if (!list.length) return;
+    const d = (big ? 4 : 1) * GRID;
+    const all = new Set(list);
+    for (const r of list) if (r.type === 'area') for (const c of this.areaChildren(r)) if (!this.isLocked(c)) all.add(c);
+    for (const r of all) {
+      if (key === 'ArrowLeft') r.x = Math.max(0, r.x - d);
+      if (key === 'ArrowRight') r.x = Math.min(PAGE.cw - 10, r.x + d);
+      if (key === 'ArrowUp') r.y = Math.max(0, r.y - d);
+      if (key === 'ArrowDown') r.y += d;
+      this.placeRegion(r);
+    }
+    if (this.editing) this.redrawCaret();
+    this.commit('nudge');
+    this.requestCalc();
+    this.layout();
+    this.scrollIntoView(list[0].el);
+  }
+
   mathKey(e) {
     const ed = this.editing.editor;
     const k = e.key;
@@ -1544,6 +1635,7 @@ export class Sheet {
     const consume = () => e.preventDefault();
 
     if (ctrl && !alt && k === 'Enter') { consume(); return ed.matrixOp(e.shiftKey ? 'addCol' : 'addRow') || this.finishEditing(true); }
+    if (ctrl && !alt && k.startsWith('Arrow')) { consume(); return this.nudge([this.editing.plot || this.editing.region], k, e.shiftKey); }
     if (ctrl && !alt && k.length > 1) return;
     if (ctrl && !alt) {
       const kl = k.toLowerCase();
@@ -1571,7 +1663,7 @@ export class Sheet {
         case 'x': if (ed.copy(true)) consume(); return;
         case 'v': consume(); return this.pasteInto(ed);
         case '_': consume(); return ed.wrap('vec');
-        case 'a': consume(); ed.set(ed.root, ed.root.items.length, ed.root.items.length ? { s: 0, e: ed.root.items.length, kind: 'select' } : null); return this.redrawCaret();
+        case 'a': consume(); return ed.selectAll();
       }
       return;
     }

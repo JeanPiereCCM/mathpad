@@ -3,7 +3,7 @@
 import {
   newRow, ch, op, box, matrix, program, reshapeMatrix, reshapeProgram, isBox, slotRows, indexOf,
   insertAt, removeRange, isEmptyBox, operandStart, termStart, precedenceInside, opPrecedence,
-  POSTFIX, isLetter, isIdChar, cloneAtoms, atomToJSON, atomFromJSON, atomsFromText
+  POSTFIX, isLetter, isIdChar, cloneAtoms, atomToJSON, atomFromJSON, atomsFromText, tokenizeChars
 } from './model.js';
 
 const GREEK = {
@@ -548,14 +548,99 @@ export class MathEditor {
     return { x: this.xAt(this.row, this.pos), top: rr.top, bottom: rr.bottom };
   }
 
-  clickAt(x, y) {
+  // Posición de inserción más cercana a un punto de pantalla.
+  positionAt(x, y) {
     let best = null;
     for (const p of this.positions()) {
       const dy = y < p.top ? p.top - y : y > p.bottom ? y - p.bottom : 0;
       const score = dy * 3 + Math.abs(p.x - x) + p.h * 0.02;
       if (!best || score < best.score) best = { ...p, score };
     }
+    return best;
+  }
+
+  clickAt(x, y) {
+    const best = this.positionAt(x, y);
     if (best) this.set(best.row, best.pos);
+  }
+
+  // ---------- selección con el ratón ----------
+  // Átomo más profundo cuyo dibujo contiene el punto.
+  atomAt(x, y) {
+    let best = null;
+    for (const r of this.allRows()) for (let i = 0; i < r.items.length; i++) {
+      const b = r.items[i].el?.getBoundingClientRect();
+      if (b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) best = { row: r, i };
+    }
+    return best;
+  }
+
+  // Fila común a dos posiciones (pueden estar a distinta profundidad) y el rango que las abarca.
+  spanBetween(a, b) {
+    const chain = p => {
+      const out = [{ row: p.row, pos: p.pos, box: null }];
+      for (let r = p.row; r.parent; r = r.parent.parent) out.push({ row: r.parent.parent, pos: indexOf(r.parent), box: r.parent });
+      return out;
+    };
+    const cb = chain(b);
+    for (const ea of chain(a)) {
+      const eb = cb.find(x => x.row === ea.row);
+      if (!eb) continue;
+      const it = ea.row.items;
+      let s = Math.min(ea.pos, eb.pos), e = Math.max(ea.pos + (ea.box ? 1 : 0), eb.pos + (eb.box ? 1 : 0));
+      while (s > 0 && s < it.length && POSTFIX.has(it[s].k)) s--;
+      while (e < it.length && e > s && POSTFIX.has(it[e].k)) e++;
+      const key = x => x.pos + (x.box ? 0.5 : 0);
+      return { row: ea.row, s, e, forward: key(eb) >= key(ea) };
+    }
+    return null;
+  }
+
+  // Punto fijo de la selección actual (el extremo contrario al cursor).
+  anchorPoint() {
+    if (this.sel?.kind === 'select') return { row: this.row, pos: this.pos === this.sel.e ? this.sel.s : this.sel.e };
+    return { row: this.row, pos: this.pos };
+  }
+
+  // Extiende la selección desde el ancla hasta el punto (arrastre o Shift+clic).
+  extendTo(x, y, anchor = this.anchorPoint()) {
+    const t = this.positionAt(x, y);
+    if (!t) return;
+    const sp = this.spanBetween(anchor, { row: t.row, pos: t.pos });
+    if (!sp) return;
+    if (sp.s === sp.e) this.set(sp.row, sp.s);
+    else this.set(sp.row, sp.forward ? sp.e : sp.s, { s: sp.s, e: sp.e, kind: 'select' });
+    this.sheet.redrawCaret();
+  }
+
+  // Doble clic: el nombre, número o contenedor bajo el puntero (con sus sub/superíndices).
+  selectOperandAt(x, y) {
+    let hit = this.atomAt(x, y);
+    if (!hit) {
+      const p = this.positionAt(x, y);
+      if (!p || !p.row.items.length) return;
+      hit = { row: p.row, i: Math.min(p.pos, p.row.items.length - 1) };
+    }
+    const { row, i } = hit;
+    const it = row.items;
+    let s = i, e = i + 1;
+    if (it[i].k === 'ch') {
+      let j = i, k = i + 1;
+      while (j > 0 && it[j - 1].k === 'ch') j--;
+      while (k < it.length && it[k].k === 'ch') k++;
+      const t = tokenizeChars(it.slice(j, k)).find(t => j + t.s <= i && i < j + t.e);
+      if (t) { s = j + t.s; e = j + t.e; }
+    } else if (POSTFIX.has(it[i].k)) s = operandStart(row, e);
+    while (e < it.length && POSTFIX.has(it[e].k)) e++;
+    this.set(row, e, { s, e, kind: 'select' });
+    this.sheet.redrawCaret();
+  }
+
+  // Triple clic / Ctrl+A: toda la expresión.
+  selectAll() {
+    const n = this.root.items.length;
+    this.set(this.root, n, n ? { s: 0, e: n, kind: 'select' } : null);
+    this.sheet.redrawCaret();
   }
 
   // Rectángulos de la línea vertical y de la línea de subrayado.
