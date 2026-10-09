@@ -153,6 +153,7 @@ sealed class MainForm : Form
             var m = McdxReader.Read(fs);
             o["mcdx"] = m["mcdx"]?.DeepClone();
             o["parts"] = m["parts"]?.DeepClone();
+            o["calc"] = m["calc"]?.DeepClone();
             o["path"] = null;
         }
         else

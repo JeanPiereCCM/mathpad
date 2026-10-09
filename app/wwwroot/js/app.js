@@ -196,7 +196,7 @@ const TABS = [
       },
       {
         label: 'Operadores', grid: [
-          S('Mᵀ', 'Transpuesta', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertChar('T'); }),
+          S('Mᵀ', 'Transpuesta  (Ctrl+1)', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertOp('T'); e.right(); }),
           S('M⁻¹', 'Inversa', () => { const e = sheet.ensureMath(); e.wrap('sup'); e.insertOp('−'); e.insertChar('1'); }),
           S('|M|', 'Determinante', cmd('wrap', 'abs')),
           S('Mᵢ', 'Elemento  ( [ )', cmd('wrap', 'idx')), S('v⃗', 'Vectorizar: operar elemento a elemento (Ctrl+Shift+-)', cmd('wrap', 'vec')), S('M⟨j⟩', 'Columna j de la matriz (Ctrl+6 en Mathcad)', cmd('column')), S('×', 'Producto vectorial', cmd('op', '×')), S('·', 'Producto', cmd('op', '·'))
@@ -389,7 +389,7 @@ function loadFile(f) {
     }).catch(e => alertDialog('No se pudo importar: ' + e.message));
   }
   if (f.mcdx) {
-    const json = importMcdx(f.mcdx, f.parts || {});
+    const json = importMcdx(f.mcdx, f.parts || {}, f.calc);
     sheet.load(json);
     doc.path = null;
     doc.name = f.name.replace(/\.mcdx$/i, '') + '.mpad';

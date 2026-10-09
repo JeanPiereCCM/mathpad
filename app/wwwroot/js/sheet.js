@@ -1469,6 +1469,7 @@ export class Sheet {
       switch (kl) {
         case 'g': consume(); return ed.greek();
         case '.': consume(); return ed.symbolic();
+        case '1': consume(); ed.wrap('sup'); ed.insertOp('T'); return ed.right();
         case 'm': consume(); return this.ui.matrixDialog?.();
         case '=': consume(); return ed.insertOp('≡');
         case '9': consume(); return ed.insertOp('≤');

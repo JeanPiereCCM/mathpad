@@ -53,8 +53,20 @@ MATHPAD/
   se calculan en la línea del área (`sortKey`).
 - En Mathcad el radián vale 1: al importar, `rad` -> 1 salvo en la unidad del resultado.
 
+- Calcpad NO acepta notación científica (`1e3`): escribir `1000` o `10^3` (el parser lineal la convierte).
+- Nombres para el motor: solo letras, dígitos, `_` y `′`. `#` → `º`; `,` y `.` de subíndices → `_`.
+- `1m` siempre es la unidad aunque exista la variable `m` (se usa para unidades etiquetadas por Mathcad).
+- Mathcad: vector·vector = producto escalar (`dot`); 1×1 = escalar; autovectores por columnas
+  (Calcpad los da por filas: se traduce `transp(eigenvecs())`); transpuesta = sup con op `T`.
+- Programas: `if()`/`switch()` de Calcpad solo aceptan escalares y evalúan todo; los programas se
+  compilan (programs.js) con `$while` de una vuelta (`qOnce`) y `←` para asignar variables de fuera.
+- Cadenas: Calcpad no tiene; cada texto es un entero negativo exacto (translate.js `stringValue`).
+- `api.call` (WebView2) ya devuelve objetos; `ExecuteScriptAsync` no espera promesas.
+- Plantillas incluidas: `node tools/build_templates.mjs` (fórmulas en texto lineal dentro del script).
+- Pruebas largas en el navegador (>45 s): lanzarlas sin esperar y leer `window.batchDone` después.
+- Prueba de compatibilidad: importar las hojas del usuario (lista en `wwwroot/_list.json`, no versionado)
+  y contar errores; 2026-10-09: 12 de 14 hojas sin errores.
+
 ## Limitaciones conocidas (pendientes)
-- Inversa/eigen de matrices con unidades mezcladas y ceros (la factorización de Calcpad exige
-  unidades uniformes); `eigenvals` de Calcpad solo acepta matrices simétricas.
-- Mathcad: bloques de solución (Given/Find), cadenas de texto, `for/while` en programas,
-  componentes de Excel, controles (casillas, botones). Las listas desplegables se importan como su valor.
+- Mathcad: gráficos 3D/contorno, odesolve (solo rkfixed/Rkadapt), etiquetas de unidades al escribir,
+  componentes de Excel en vivo (se importan los valores guardados), try/on error en programas.

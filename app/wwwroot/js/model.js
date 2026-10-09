@@ -83,7 +83,7 @@ export function tokenizeChars(atoms) {
     const s = i;
     if (isLetter(c)) {
       i++;
-      while (i < atoms.length && (isLetter(atoms[i].v) || isDigit(atoms[i].v) || atoms[i].v === '_')) i++;
+      while (i < atoms.length && (isLetter(atoms[i].v) || isDigit(atoms[i].v) || atoms[i].v === '_' || (atoms[i].v === '.' && i + 1 < atoms.length && isLetter(atoms[i + 1].v) || atoms[i].v === '.' && i + 1 === atoms.length))) i++;
       out.push({ type: 'id', s, e: i });
     } else if (isDigit(c) || c === '.') {
       i++;
@@ -151,6 +151,7 @@ export const opPrecedence = v => LOW.has(v) ? 1 : ADD.has(v) ? 2 : (v === '·' |
 
 // ---------- Serialización ----------
 export function atomToJSON(a) {
+  if (a.k === 'ch' && a.u) return ['c', a.v, 1];   // 1 = unidad (etiqueta de Mathcad)
   if (a.k === 'ch' || a.k === 'op') return [a.k === 'ch' ? 'c' : 'o', a.v];
   if (a.k === 'ctl') return { k: 'ctl', x: JSON.parse(JSON.stringify(a.x)) };
   const o = { k: a.k, s: {} };
@@ -162,7 +163,7 @@ export function atomToJSON(a) {
 export const rowToJSON = r => r.items.map(atomToJSON);
 
 export function atomFromJSON(j) {
-  if (Array.isArray(j)) return j[0] === 'c' ? ch(j[1]) : op(j[1]);
+  if (Array.isArray(j)) { if (j[0] !== 'c') return op(j[1]); const c = ch(j[1]); if (j[2]) c.u = 1; return c; }
   if (j.k === 'ctl') return { k: 'ctl', parent: null, x: JSON.parse(JSON.stringify(j.x)) };
   const rows = {};
   for (const [n, items] of Object.entries(j.s)) rows[n] = rowFromJSON(items);

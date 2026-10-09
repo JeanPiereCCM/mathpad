@@ -2,14 +2,14 @@
 import { newRow, ch, op, box, matrix, program, rowToJSON } from './model.js';
 
 const kids = e => [...e.children];
-const chars = s => [...s].map(c => c === "'" ? ch('′') : c === '-' ? op('−') : ch(c));
+const chars = s => [...s].map(c => c === "'" || c === '´' || c === '`' ? ch('′') : c === '-' ? op('−') : ch(c));
 
 // Unidades de Mathcad que en Calcpad se escriben distinto.
 const UNIT_MAP = { tonnef: 'tf', tonf: 'tf', tonne: 't', gm: 'g', hr: 'h', sec: 's', kph: 'km/h', lbm: 'lb', liter: 'L', mL: 'mL' };
 
 const BOOL = { equal: '≡', lessThan: '<', greaterThan: '>', lessOrEqual: '≤', greaterOrEqual: '≥', notEqual: '≠', and: '∧', or: '∨' };
 
-export function importMcdx(xml, parts = {}) {
+export function importMcdx(xml, parts = {}, calcXml = null) {
   const d = new DOMParser().parseFromString(xml, 'application/xml');
   if (d.querySelector('parsererror')) throw new Error('El XML de la hoja de Mathcad está dañado.');
   const warnings = [];
@@ -22,7 +22,19 @@ export function importMcdx(xml, parts = {}) {
     for (const reg of kids(container).filter(k => k.localName === 'region')) {
       const x = ox + (+reg.getAttribute('left') || 0), y = oy + (+reg.getAttribute('top') || 0);
       const body = reg.firstElementChild;
-      if (body?.localName === 'Area' || body?.localName === 'area') {
+      if (body?.localName === 'excelComponent') {
+        // componente de Excel: sus regiones leen celdas del libro incrustado (valores ya calculados)
+        const inner = kids(body).find(k => k.localName === 'regions');
+        const tbl = inner && [...inner.getElementsByTagName('excelTable')][0];
+        const cells = parts[tbl?.getAttribute('item-idref')]?.excel || {};
+        regions.push({ type: 'text', x, y, html: '<div style="color:#1f5fae">▦ Componente de Excel (se usan los valores guardados en el libro)</div>', area });
+        if (inner) for (const r2 of kids(inner).filter(k => k.localName === 'region')) {
+          const b2 = r2.firstElementChild;
+          if (b2?.localName === 'math') list.push({ x: x + (+r2.getAttribute('left') || 0), y: y + 20 + (+r2.getAttribute('top') || 0) * 0.3, body: b2, reg: r2, area, excel: cells });
+        }
+      } else if (body?.localName === 'solveblock') {
+        list.push({ x, y, body, reg, area });
+      } else if (body?.localName === 'Area' || body?.localName === 'area') {
         const id = 'area' + (++areaSeq);
         regions.push({ id, type: 'area', x: 0, y, h: +body.getAttribute('AreaHeight') || 40, collapsed: body.getAttribute('IsCollapsed') === 'true', area });
         const inner = kids(body).find(k => k.localName === 'regions');
@@ -32,11 +44,13 @@ export function importMcdx(xml, parts = {}) {
   };
   const top = kids(d.documentElement).find(k => k.localName === 'regions');
   if (top) collect(top, 0, 0);
-  for (const { x, y, body, reg, area } of list) {
+  for (const { x, y, body, reg, area, excel } of list) {
     const before = regions.length;
     try {
-      if (body.localName === 'math') {
-        const ctx = { unit: [], warnings };
+      if (body.localName === 'solveblock') {
+        regions.push(solveRegion(body, x, y, warnings));
+      } else if (body.localName === 'math') {
+        const ctx = { unit: [], warnings, excel };
         const expr = kids(body).find(k => k.namespaceURI?.includes('math50'));
         if (!expr) continue;
         const atoms = conv(expr, ctx);
@@ -63,7 +77,11 @@ export function importMcdx(xml, parts = {}) {
     }
     if (area) for (let i = before; i < regions.length; i++) regions[i].area = area;
   }
-  return { format: 'mathpad', version: 1, settings: {}, regions, warnings };
+  // ajustes de cálculo de la hoja: ORIGIN (array-origin)
+  const settings = {};
+  const og = calcXml && /array-origin="(-?\d+)"/.exec(calcXml);
+  settings.origin = og ? +og[1] : 0;
+  return { format: 'mathpad', version: 1, settings, regions, warnings };
 }
 
 function idAtoms(e, inUnit) {
@@ -81,7 +99,8 @@ function idAtoms(e, inUnit) {
   // En Mathcad el radián es adimensional (vale 1).
   if (main === 'rad' && !sub && !inUnit && e.getAttribute('labels') !== 'VARIABLE') return chars('1');
   const out = chars(main).map(a => a.k === 'op' ? ch('_') : a);
-  if (sub.trim()) out.push(box('sub', { s: [...sub.trim()].map(c => ch(c === "'" ? '′' : c)) }));
+  if (e.getAttribute('labels') === 'UNIT') for (const a of out) a.u = 1;
+  if (sub.trim()) out.push(box('sub', { s: [...sub.trim()].map(c => ch(c === "'" || c === '´' ? '′' : c)) }));
   return out;
 }
 
@@ -97,7 +116,7 @@ function conv(e, ctx) {
     }
     case 'id': return idAtoms(e, ctx.inUnit);
     case 'real': return chars(e.textContent.trim());
-    case 'str': return [box('str', { s: [...e.textContent].map(c => ch(c)) })];
+    case 'str': return [box('str', { s: [...e.textContent.replace(/^"(.*)"$/s, '$1')].map(c => ch(c)) })];
     case 'while': {
       const [cond, ...rest] = k;
       const lines = rest.flatMap(x => x.localName === 'program' ? programLines(x, ctx) : [newRow(conv(x, ctx))]);
@@ -173,8 +192,15 @@ function applyAtoms(e, ctx) {
     case 'absval': return [box('abs', { a: A(0) })];
     case 'factorial': return [...A(0), op('!')];
     case 'percent': return [...A(0), ch('%')];
-    case 'indexer': return [...A(0), box('idx', { i: args.slice(1).flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx)) })];
-    case 'transpose': return [...A(0), box('sup', { e: [ch('T')] })];
+    case 'indexer':
+      if (args[0]?.localName === 'id' && args[0].textContent.trim() === 'excel' && args[1]?.localName === 'str') {
+        const v = ctx.excel?.[args[1].textContent.trim().toUpperCase()];
+        if (typeof v === 'number') return chars(String(+v.toPrecision(15)));
+        ctx.warnings.push('celda de Excel ' + args[1].textContent);
+        return [ch('0')];
+      }
+      return [...A(0), box('idx', { i: args.slice(1).flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx)) })];
+    case 'transpose': return [...A(0), box('sup', { e: [op('T')] })];
   }
   // operadores con variable ligada: sumatoria, productoria, integral, derivada
   const lam = args.find(x => x.localName === 'lambda');
@@ -193,6 +219,26 @@ function applyAtoms(e, ctx) {
   if (BOOL[name]) return [...A(0), op(BOOL[name]), ...A(1)];
   ctx.warnings.push(name);
   return [ch('?')];
+}
+
+// Bloque de solución de Mathcad: valores de prueba, restricciones y solucionador.
+function solveRegion(body, x, y, warnings) {
+  const inner = kids(body).find(k => k.localName === 'regions');
+  const secs = { g: [], c: [], s: [] };
+  const cat = { 'guess-value': 'g', constraint: 'c', solver: 's' };
+  const regs = inner ? kids(inner).filter(k => k.localName === 'region')
+    .sort((a, b) => (+a.getAttribute('top') - +b.getAttribute('top')) || (+a.getAttribute('left') - +b.getAttribute('left'))) : [];
+  for (const r of regs) {
+    const k = cat[r.getAttribute('solve-block-category')] || 'c';
+    const m = r.firstElementChild;
+    const expr = m && kids(m).find(e => e.namespaceURI?.includes('math50'));
+    if (!expr) continue;
+    const ctx = { unit: [], warnings };
+    secs[k].push(newRow(conv(expr, ctx)));
+  }
+  const f = {};
+  for (const k of ['g', 'c', 's']) f[k] = rowToJSON(newRow([program(secs[k].length ? secs[k] : [newRow()])]));
+  return { type: 'solve', x, y, f };
 }
 
 // Gráfico XY de Mathcad: expresiones de los ejes (divididas por su unidad) y límites.

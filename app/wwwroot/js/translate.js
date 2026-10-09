@@ -35,7 +35,7 @@ const numLiteral = v => `(${v})`;
 export function subText(row) {
   // el motor solo acepta letras, dígitos, _ y ′ en los nombres: "s,min" y "s.min" -> s_min
   return row.items.map(a => a.k === 'ch' ? a.v : a.k === 'op' ? (a.v === ',' ? '_' : '') : '').join('')
-    .replace(/\./g, '_');
+    .replace(/\./g, '_').replace(/#/g, 'º');
 }
 
 export function tr(items, ctx) {
@@ -52,7 +52,12 @@ export function tr(items, ctx) {
       for (const t of tokenizeChars(items.slice(i, j))) {
         let s = items.slice(i + t.s, i + t.e).map(x => x.v).join('');
         if (t.type === 'sym') s = s === '∞' ? 'inf' : s;
-        if (t.type === 'id') s = s.replace(/#/g, 'º');
+        if (t.type === 'id') {
+          s = s.replace(/#/g, 'º').replace(/\./g, '_');
+          // unidad de Mathcad con el mismo nombre que una variable (m, s…): literal "1m"
+          const toks = items.slice(i + t.s, i + t.e);
+          if (toks.every(x => x.u) && ctx.defined?.has(s)) { pushOperand(out, '1' + s, 'x'); continue; }
+        }
         pushOperand(out, s, t.type === 'id' ? 'id' : 'num');
       }
       i = j;
@@ -80,6 +85,8 @@ export function tr(items, ctx) {
         if (l.kind === 'id' && ctx.rename?.has(l.s)) { l.s = `(${resolve(l)})`; l.kind = 'x'; }
         const kind = ctx.kinds?.get(l.s);
         const ei = a.rows.e.items;
+        // transpuesta de Mathcad (T recta, operador propio): siempre transp()
+        if (ei.length === 1 && ei[0].k === 'op' && ei[0].v === 'T') { l.s = `transp(${l.s})`; l.kind = 'x'; break; }
         if (ei.length >= 2 && ei[0].k === 'op' && ei[0].v === '<' && ei[ei.length - 1].k === 'op' && ei[ei.length - 1].v === '>') {
           const j = tr(ei.slice(1, -1), ctx);
           l.s = `col(${l.s}; ${j}${ctx.origin === 0 ? ' + 1' : ''})`;
@@ -135,6 +142,8 @@ export function tr(items, ctx) {
         break;
       }
       case 'mat': {
+        // Mathcad trata una matriz 1×1 como un número
+        if (a.nr === 1 && a.nc === 1) { pushOperand(out, `(${tr(a.rows.c0.items, ctx)})`, 'x'); break; }
         const rows = [];
         for (let r = 0; r < a.nr; r++) {
           const cells = [];
@@ -231,6 +240,11 @@ function callExpr(name, args, ctx) {
     const [f, x] = args.map(p => tr(p, ctx));
     return `$Root{${f} = 0 @ ${x} = ${x} - 1000 : ${x} + 1000}`;
   }
+  // Mathcad devuelve los autovectores por columnas (Calcpad, por filas); genvals/genvecs: K·v = λ·M·v
+  const A = () => args.map(p => tr(p, ctx));
+  if (low === 'eigenvecs') return `transp(eigenvecs(${A().join('; ')}))`;
+  if (low === 'genvals' && args.length === 2) { const [k, m] = A(); return `eigenvals(inverse(${m})*${k})`; }
+  if (low === 'genvecs' && args.length === 2) { const [k, m] = A(); return `transp(eigenvecs(inverse(${m})*${k}))`; }
   const n = FN_MAP[name] ?? name;
   return `${n}(${args.map(p => tr(p, ctx)).join('; ')})`;
 }
@@ -290,6 +304,8 @@ export function regionExpr(region, ctx) {
       return { expr: `${name} = ${expr}${unit ? '|' + unit : ''}`, name, show: evalIdx >= 0, define: true };
     }
     const lhsS = tr(lhs, ctx);
+    // ORIGIN := 1 dentro de la hoja cambia el primer índice para lo que sigue (como en Mathcad)
+    if (lhsS === 'ORIGIN') { const v = +tr(rhs, ctx); if (v === 0 || v === 1) ctx.origin = v; }
     const range = rangeExpr(rhs, ctx);
     if (range) ctx.ranges?.add(lhsS);
     let rhsS = range ?? tr(rhs, ctx);
@@ -361,5 +377,5 @@ function rangeExpr(items, ctx) {
 }
 
 export function unitExpr(items, ctx) {
-  return tr(items, ctx).replace(/\(([^()]*)\)\/\(([^()]*)\)/g, (_, n, d) => `${n}/${/[*/]/.test(d) ? `(${d})` : d}`);
+  return tr(items, ctx).replace(/\s+/g, '').replace(/\(([^()]*)\)\/\(([^()]*)\)/g, (_, n, d) => `${n}/${/[*/]/.test(d) ? `(${d})` : d}`);
 }

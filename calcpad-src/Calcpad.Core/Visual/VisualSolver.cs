@@ -71,8 +71,8 @@ namespace Calcpad.Core
         {
             internal int L, R;
             internal string Op;
-            internal Unit Unit;
-            internal double Scale = 1;
+            internal Unit[] Units;
+            internal double[] Scale;
         }
 
         private static void Solve(MathParser parser, VisualConstraint[] constraints, VisualSolverLine line, VisualOutput o)
@@ -114,34 +114,56 @@ namespace Calcpad.Core
                 return parser.ScalarResult();
             }
 
+            // restricciones vectoriales (K·r = R): un residuo por elemento
+            RealValue[] EvalAll(int id)
+            {
+                parser.ReadEquationFromCache(id);
+                parser.Calculate(true, id);
+                return parser.ResultAsReals();
+            }
+
             // residuals (scaled); inequalities only count when violated
             double[] Residuals(double[] x)
             {
                 Set(x);
-                var r = new double[eqs.Count];
-                for (int i = 0; i < eqs.Count; ++i)
+                var r = new List<double>();
+                foreach (var e in eqs)
                 {
-                    var e = eqs[i];
-                    var l = Eval(e.L);
-                    var rr = Eval(e.R);
-                    e.Unit ??= l.Units ?? rr.Units;
-                    double lv = InUnit(l, e.Unit), rv = InUnit(rr, e.Unit);
-                    var d = lv - rv;
-                    if (e.Op is "<" or "≤") d = Math.Max(0, d);
-                    else if (e.Op is ">" or "≥") d = Math.Min(0, d);
-                    r[i] = d / e.Scale;
+                    var l = EvalAll(e.L);
+                    var rr = EvalAll(e.R);
+                    if (l.Length != rr.Length && rr.Length != 1 && l.Length != 1)
+                        throw new MathParserException("Los dos lados de la restricción tienen distinto tamaño.");
+                    var n = Math.Max(l.Length, rr.Length);
+                    for (int k = 0; k < n; ++k)
+                    {
+                        var a = l[Math.Min(k, l.Length - 1)];
+                        var b = rr[Math.Min(k, rr.Length - 1)];
+                        var u = e.Units[k];
+                        var d = InUnit(a, u) - InUnit(b, u);
+                        if (e.Op is "<" or "≤") d = Math.Max(0, d);
+                        else if (e.Op is ">" or "≥") d = Math.Min(0, d);
+                        r.Add(d / e.Scale[k]);
+                    }
                 }
-                return r;
+                return r.ToArray();
             }
 
-            // scales from the guess, so every equation weighs alike
+            // escalas desde los valores de prueba, para que cada ecuación pese igual
             Set(x0);
             foreach (var e in eqs)
             {
-                var l = Eval(e.L);
-                var rr = Eval(e.R);
-                e.Unit = l.Units ?? rr.Units;
-                e.Scale = Math.Max(Math.Abs(InUnit(l, e.Unit)) + Math.Abs(InUnit(rr, e.Unit)), 1e-12);
+                var l = EvalAll(e.L);
+                var rr = EvalAll(e.R);
+                var n = Math.Max(l.Length, rr.Length);
+                e.Units = new Unit[n];
+                e.Scale = new double[n];
+                for (int k = 0; k < n; ++k)
+                {
+                    var a = l[Math.Min(k, l.Length - 1)];
+                    var b = rr[Math.Min(k, rr.Length - 1)];
+                    e.Units[k] = a.Units ?? b.Units;
+                    e.Scale[k] = Math.Max(Math.Abs(InUnit(a, e.Units[k])) + Math.Abs(InUnit(b, e.Units[k])), 1e-12);
+                }
             }
 
             double[] x;

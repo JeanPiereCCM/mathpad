@@ -11,6 +11,7 @@ const kwIndex = (items, w) => items.findIndex(a => a.k === 'op' && a.v === w);
 const arrowIndex = items => items.findIndex(a => a.k === 'op' && a.v === '←');
 
 export function isSimpleProgram(lines) {
+  return false;
   // solo "valor if condición" / "valor otherwise" / expresiones: se traduce con switch()
   return lines.every(l => arrowIndex(l) < 0 && kwIndex(l, 'break') < 0 && kwIndex(l, 'continue') < 0 &&
     kwIndex(l, 'return') < 0 && !l.some(a => a.k === 'for' || a.k === 'while'));
@@ -18,12 +19,18 @@ export function isSimpleProgram(lines) {
 
 export function compileProgram(lines, ctx) {
   const c = { ctx, out: [], scope: new Set(ctx.params || []), guards: [], chainOpen: false };
-  c.out.push('qRes = 0', 'qChain = 0');
-  c.scope.add('qRes').add('qChain');
+  c.out.push('qRes = 0', 'qChain = 0', 'qOnce = 0');
+  c.scope.add('qRes').add('qChain').add('qOnce');
   if (hasReturn(lines)) { c.ret = 'qRet'; c.out.push('qRet = 0'); c.scope.add('qRet'); }
   body(c, lines);
   c.out.push('qRes');
   return `$block{${c.out.join('; ')}}`;
+}
+
+// "si cond: x ← valor" sin if(): un $while que corre una sola vez. Sirve para vectores y matrices,
+// y solo evalúa el valor cuando la condición se cumple (como Mathcad).
+function condSet(c, name, cond, value) {
+  c.out.push(`qOnce ← 0`, `$while{qOnce ≡ 0 ∧ (${cond}); ${name} ← ${value}; qOnce ← 1}`);
 }
 
 function guardExpr(c) { return c.guards.length ? c.guards.map(g => `(${g})`).join(' ∧ ') : null; }
@@ -31,8 +38,13 @@ function guardExpr(c) { return c.guards.length ? c.guards.map(g => `(${g})`).joi
 // Asigna respetando las banderas activas (break/continue/return) y el ámbito.
 function assign(c, name, value) {
   const g = guardExpr(c);
-  if (c.scope.has(name)) c.out.push(g ? `${name} ← if(${g}; ${value}; ${name})` : `${name} ← ${value}`);
-  else { c.out.push(g ? `${name} = if(${g}; ${value}; 0)` : `${name} = ${value}`); c.scope.add(name); }
+  if (!g) {
+    if (c.scope.has(name)) c.out.push(`${name} ← ${value}`);
+    else { c.out.push(`${name} = ${value}`); c.scope.add(name); }
+    return;
+  }
+  if (!c.scope.has(name)) { c.out.push(`${name} = 0`); c.scope.add(name); }
+  condSet(c, name, g, value);
 }
 
 function value(c, items) {
@@ -62,7 +74,8 @@ function body(c, lines) {
       const v = value(c, items.slice(iRet + 1, iIf >= 0 ? iIf : items.length));
       const g = guardExpr(c);
       const when = [g, cond].filter(Boolean).map(x => `(${x})`).join(' ∧ ') || '1';
-      c.out.push(`qRes ← if(${when}; ${v}; qRes)`, `${c.ret} ← if(${when}; 1; ${c.ret})`);
+      condSet(c, 'qRes', when, v);
+      c.out.push(`${c.ret} ← if(${when}; 1; ${c.ret})`);
       if (!c.guards.includes(`${c.ret} ≡ 0`)) c.guards.push(`${c.ret} ≡ 0`);
       continue;
     }
@@ -77,8 +90,9 @@ function body(c, lines) {
       const when = g ? `(${g}) ∧ (${cond})` : cond;
       if (name) {
         if (!c.scope.has(name)) { c.out.push(`${name} = 0`); c.scope.add(name); }
-        c.out.push(`${name} ← if(${when}; ${v}; ${name})`, `qRes ← if(${when}; ${name}; qRes)`);
-      } else c.out.push(`qRes ← if(${when}; ${v}; qRes)`);
+        condSet(c, name, when, v);
+        condSet(c, 'qRes', when, name);
+      } else condSet(c, 'qRes', when, v);
       c.out.push(`qChain ← if(${when}; 1; qChain)`);
       continue;
     }
@@ -87,8 +101,9 @@ function body(c, lines) {
       const when = g ? `(${g}) ∧ qChain ≡ 0` : 'qChain ≡ 0';
       if (name) {
         if (!c.scope.has(name)) { c.out.push(`${name} = 0`); c.scope.add(name); }
-        c.out.push(`${name} ← if(${when}; ${v}; ${name})`, `qRes ← if(${when}; ${name}; qRes)`);
-      } else c.out.push(`qRes ← if(${when}; ${v}; qRes)`);
+        condSet(c, name, when, v);
+        condSet(c, 'qRes', when, name);
+      } else condSet(c, 'qRes', when, v);
       c.chainOpen = false;
       continue;
     }

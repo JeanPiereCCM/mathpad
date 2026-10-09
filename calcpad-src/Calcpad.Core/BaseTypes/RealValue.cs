@@ -83,8 +83,8 @@ namespace Calcpad.Core
 
         public int CompareTo(RealValue other)
         {
-            if ((Units is null && D == 0d) || (other.Units is null && other.D == 0d))
-                return D.CompareTo(other.D);
+            if (D == 0d || other.D == 0d || !Unit.IsConsistent(Units, other.Units))
+                return D.CompareTo(other.D);   // pivoteo en matrices con unidades mezcladas
 
             var d = Unit.Convert(Units, other.Units, ',');
             return D.CompareTo(other.D * d);
@@ -140,8 +140,8 @@ namespace Calcpad.Core
         // A unitless zero is compatible with any units (as in Mathcad), e.g. zeros in a stiffness matrix.
         public static RealValue operator +(RealValue a, RealValue b)
         {
-            if (b.Units is null && b.D == 0d) return a;
-            if (a.Units is null && a.D == 0d) return b;
+            if (b.D == 0d && (b.Units is null || !Unit.IsConsistent(a.Units, b.Units))) return a;
+            if (a.D == 0d && (a.Units is null || !Unit.IsConsistent(a.Units, b.Units))) return b;
             return new(
                 a.D + b.D * Unit.Convert(a.Units, b.Units, '+'),
                 a.Units
@@ -150,8 +150,8 @@ namespace Calcpad.Core
 
         public static RealValue operator -(RealValue a, RealValue b)
         {
-            if (b.Units is null && b.D == 0d) return a;
-            if (a.Units is null && a.D == 0d) return new(-b.D, b.Units);
+            if (b.D == 0d && (b.Units is null || !Unit.IsConsistent(a.Units, b.Units))) return a;
+            if (a.D == 0d && (a.Units is null || !Unit.IsConsistent(a.Units, b.Units))) return new(-b.D, b.Units);
             return new(
                 a.D - b.D * Unit.Convert(a.Units, b.Units, '-'),
                 a.Units

@@ -310,16 +310,33 @@ namespace Calcpad.Core
                 {
                     if (o.Re[k] != 0) throw new MathParserException($"The calculated units \"unitless\" are inconsistent with the target units \"{unitText}\".");
                 }
-                else if (!Unit.IsConsistent(u, target))
-                    throw new MathParserException($"The calculated units \"{u.Text}\" are inconsistent with the target units \"{unitText}\".");
                 else
                 {
-                    var f = u.ConvertTo(target);
+                    // Mathcad completa la unidad: un momento mostrado en "tonnef" sale en tonnef·m
+                    var t = Unit.IsConsistent(u, target) ? target : CompleteUnit(u, target)
+                        ?? throw new MathParserException($"The calculated units \"{u.Text}\" are inconsistent with the target units \"{unitText}\".");
+                    var f = u.ConvertTo(t);
                     o.Re[k] *= f;
                     if (o.Im is not null) o.Im[k] *= f;
+                    o.Units[k] = t.Text;
+                    continue;
                 }
                 o.Units[k] = target.Text;
             }
+        }
+
+        private Unit CompleteUnit(Unit u, Unit target)
+        {
+            try
+            {
+                var rem = Unit.Divide(u, target, out _, true);
+                if (rem is null) return null;
+                var remText = rem.SystemText("si");
+                var remSi = remText is null ? rem : UnitsParser.Parse(remText, _units, IsUs);
+                var full = Unit.Multiply(target, remSi, out _, true);
+                return full is not null && Unit.IsConsistent(u, full) ? full : null;
+            }
+            catch { return null; }
         }
 
         private Unit UnitAt(int k) => _result switch

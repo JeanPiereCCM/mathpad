@@ -596,6 +596,7 @@ namespace Calcpad.Core
                 HpDiagonalMatrix hp_dm => hp_dm.EigenValues(n),
                 SymmetricMatrix sm => sm.EigenValues(n),
                 DiagonalMatrix dm => dm.EigenValues(n),
+                Matrix m => GeneralEigen.EigenValues(m, n),
                 _ => throw Exceptions.MatrixMustBeSymmetric()
             };
         }
@@ -609,6 +610,7 @@ namespace Calcpad.Core
                 HpDiagonalMatrix hp_dm => hp_dm.EigenVectors(n),
                 SymmetricMatrix sm => sm.EigenVectors(n),
                 DiagonalMatrix dm => dm.EigenVectors(n),
+                Matrix m => GeneralEigen.EigenVectors(m, n, false),
                 _ => throw Exceptions.MatrixMustBeSymmetric()
             };
         }
@@ -622,6 +624,7 @@ namespace Calcpad.Core
                 HpDiagonalMatrix hp_dm => hp_dm.Eigen(n),
                 SymmetricMatrix sm => sm.Eigen(n),
                 DiagonalMatrix dm => dm.Eigen(n),
+                Matrix m => GeneralEigen.EigenVectors(m, n, true),
                 _ => throw Exceptions.MatrixMustBeSymmetric()
             };
         }
