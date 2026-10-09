@@ -70,20 +70,22 @@ export class Sheet {
   }
 
   regionToJSON(r) {
-    const base = { id: r.id, type: r.type, x: +r.x.toFixed(2), y: +r.y.toFixed(2) };
+    const base = { id: r.id, type: r.type, x: +r.x.toFixed(2), y: +r.y.toFixed(2), ...(r.area ? { area: r.area } : {}) };
     if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit), ...(r.style ? { style: r.style } : {}) };
     if (r.type === 'text') return { ...base, w: r.w, html: r.html };
     if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
+    if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
     return base;
   }
 
   regionFromJSON(j) {
-    const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0 };
+    const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0, area: j.area };
     if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); r.style = j.style; }
     if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
     if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
+    if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
     return r;
   }
 
@@ -98,6 +100,7 @@ export class Sheet {
     this.results = new Map();
     this.kinds = new Map();
     for (const j of doc.regions || []) this.addRegion(this.regionFromJSON(j), false);
+    for (const r of this.regions) this.placeRegion(r);
     if (!keepHistory) {
       this.undoStack = [];
       this.redoStack = [];
@@ -172,7 +175,7 @@ export class Sheet {
 
   layout() {
     let maxY = this.crosshair?.y || 0;
-    for (const r of this.regions) maxY = Math.max(maxY, r.y + (r.el?.offsetHeight || 30));
+    for (const r of this.regions) if (!this.isHidden(r)) maxY = Math.max(maxY, r.y + (r.el?.offsetHeight || 30));
     const pages = Math.max(1, Math.ceil((maxY + 60) / PAGE.ch));
     if (this.pageCount !== pages || this.pagesEl.dataset.grid !== String(this.settings.grid)) {
       this.pagesEl.replaceChildren();
@@ -244,9 +247,81 @@ export class Sheet {
     const s = this.toScreen(r.x, r.y);
     r.el.style.left = s.left + 'px';
     r.el.style.top = s.top + 'px';
+    r.el.style.display = this.isHidden(r) ? 'none' : '';
+  }
+
+  // ---------- áreas plegables ----------
+  areaOf(r) { return r.area ? this.regions.find(a => a.id === r.area && a.type === 'area') : null; }
+
+  isHidden(r) {
+    for (let a = this.areaOf(r); a; a = this.areaOf(a)) if (a.collapsed) return true;
+    return false;
+  }
+
+  // Orden de cálculo: lo de un área contraída se calcula en la línea del área.
+  sortKey(r) {
+    let top = null;
+    for (let a = this.areaOf(r); a; a = this.areaOf(a)) if (a.collapsed) top = a;
+    return top ? top.y + (r.y - top.y) * 1e-6 : r.y;
+  }
+
+  inArea(r, area) {
+    for (let a = this.areaOf(r); a; a = this.areaOf(a)) if (a === area) return true;
+    return false;
+  }
+
+  toggleArea(a) {
+    this.finishEditing();
+    if (!a.collapsed) {
+      // al contraer, el área se queda con lo que está entre sus dos líneas
+      for (const r of this.regions)
+        if (r !== a && r.type !== 'area' && (r.area === a.id || (r.y > a.y && r.y < a.y + a.h && !r.area))) r.area = a.id;
+    }
+    const dy = a.collapsed ? a.h : -a.h;
+    for (const r of this.regions)
+      if (r !== a && !this.inArea(r, a) && r.y > a.y + 0.5) r.y = Math.max(0, r.y + dy);
+    a.collapsed = !a.collapsed;
+    for (const r of this.regions) { this.placeRegion(r); if (r.type === 'area') this.renderArea(r); }
+    this.commit();
+    this.requestCalc();
+    this.layout();
+  }
+
+  newArea() {
+    this.finishEditing();
+    const a = this.addRegion({ id: newId(), type: 'area', x: 0, y: this.crosshair.y, h: GRID * 6, collapsed: false }, false);
+    for (const r of this.regions) if (r !== a && r.y >= a.y) { r.y += GRID * 2; this.placeRegion(r); }
+    this.commit();
+    this.layout();
+    return a;
+  }
+
+  renderArea(a) {
+    const n = this.regions.filter(r => r.area === a.id).length;
+    a.el.innerHTML = '';
+    const b = document.createElement('button');
+    b.className = 'areatoggle';
+    b.textContent = (a.collapsed ? '▸ ' : '▾ ') + (a.collapsed ? `Área contraída (${n} ${n === 1 ? 'región' : 'regiones'})` : 'Área');
+    b.title = a.collapsed ? 'Expandir el área' : 'Contraer el área';
+    b.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
+    b.addEventListener('click', () => this.toggleArea(a));
+    a.el.append(b);
+    a.el.style.width = PAGE.cw + 'px';
+    a.el.style.height = a.collapsed ? '0' : a.h + 'px';
+    a.el.classList.toggle('open', !a.collapsed);
+    if (!a.collapsed) {
+      const h = document.createElement('div');
+      h.className = 'resize areah';
+      h.title = 'Arrastre para cambiar el alto del área';
+      a.el.append(h);
+    }
   }
 
   removeRegion(r) {
+    if (r.type === 'area') {
+      if (r.collapsed) this.toggleArea(r);
+      for (const c of this.regions) if (c.area === r.id) c.area = r.area;
+    }
     r.el?.remove();
     this.regions = this.regions.filter(x => x !== r);
     this.selected.delete(r);
@@ -286,6 +361,7 @@ export class Sheet {
     else if (r.type === 'text') this.renderText(r);
     else if (r.type === 'plot') this.renderPlot(r);
     else if (r.type === 'image') this.renderImage(r);
+    else if (r.type === 'area') this.renderArea(r);
   }
 
   ctx(extra) { return { defined: this.defined || new Set(), ...extra }; }
@@ -632,7 +708,7 @@ export class Sheet {
     this.defined = this.definedNames();
     const ctx = this.calcCtx();
     const ordered = this.regions.filter(r => r.type === 'math' || r.type === 'plot')
-      .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+      .sort((a, b) => (this.sortKey(a) - this.sortKey(b)) || (a.x - b.x));
     const items = [];
     const defs = new Map();
     for (const r of ordered) {
@@ -742,7 +818,8 @@ export class Sheet {
         this.refreshSelection();
         return;
       }
-      const group = this.selected.has(r) && this.selected.size > 1 ? [...this.selected] : [r];
+      let group = this.selected.has(r) && this.selected.size > 1 ? [...this.selected] : [r];
+      if (r.type === 'area') group = [r, ...this.regions.filter(c => this.inArea(c, r))];
       this.dragRegions(e, group, pt, () => this.startEditing(r, { x: e.clientX, y: e.clientY }));
       return;
     }
@@ -783,8 +860,8 @@ export class Sheet {
     const w0 = r.w, h0 = r.h;
     const move = ev => {
       const p = this.eventPoint(ev);
-      r.w = Math.max(60, Math.round(w0 + p.sx - start.sx));
-      r.h = Math.max(40, Math.round(h0 + p.sy - start.sy));
+      if (r.type !== 'area') r.w = Math.max(60, Math.round(w0 + p.sx - start.sx));
+      r.h = Math.max(r.type === 'area' ? 10 : 40, Math.round(h0 + p.sy - start.sy));
       if (r.type === 'image' && !ev.shiftKey) r.h = Math.round(r.w * h0 / w0);
       this.renderRegion(r);
     };
@@ -808,7 +885,7 @@ export class Sheet {
       const l = Math.min(p.sx, start.sx), t = Math.min(p.sy, start.sy);
       const w = Math.abs(p.sx - start.sx), h = Math.abs(p.sy - start.sy);
       Object.assign(mq.style, { display: 'block', left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
-      this.selected = new Set(this.regions.filter(r => {
+      this.selected = new Set(this.regions.filter(r => !this.isHidden(r)).filter(r => {
         const x = r.el.offsetLeft, y = r.el.offsetTop, rw = r.el.offsetWidth, rh = r.el.offsetHeight;
         return x < l + w && x + rw > l && y < t + h && y + rh > t;
       }));

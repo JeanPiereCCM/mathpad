@@ -82,6 +82,7 @@ const I = {
   spaceIn: '<svg viewBox="0 0 32 32"><path d="M4 9h24M4 23h24" stroke="#6b7280" stroke-width="1.5"/><path d="M16 11v10M12 15l4-4 4 4M12 17l4 4 4-4" fill="none" stroke="#1f5fae" stroke-width="1.6"/></svg>',
   spaceOut: '<svg viewBox="0 0 32 32"><path d="M4 9h24M4 23h24" stroke="#6b7280" stroke-width="1.5"/><path d="M12 11l4 4 4-4M12 21l4-4 4 4" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
   help: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#eef4fc" stroke="#1f5fae" stroke-width="1.5"/><text x="11.5" y="22" font-family="Segoe UI" font-weight="700" font-size="16" fill="#1f5fae">?</text></svg>',
+  area: '<svg viewBox="0 0 32 32"><path d="M3 8h26M3 24h26" stroke="#9fb3d1" stroke-width="2"/><rect x="5" y="4" width="12" height="8" rx="4" fill="#f4f7fc" stroke="#2b4a7a"/><path d="M8 7l3 2-3 2" fill="#2b4a7a"/><path d="M7 15h12M7 19h8" stroke="#6b7280" stroke-width="1.5"/></svg>',
   kbd: '<svg viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="15" rx="2" fill="#fff" stroke="#4b5563"/><path d="M7 14h2M11 14h2M15 14h2M19 14h2M23 14h2M9 19h14" stroke="#4b5563" stroke-width="1.6"/></svg>',
   save: '<svg viewBox="0 0 16 16"><path d="M2 2h10l2 2v10H2z" fill="#eef4fc" stroke="#1f5fae"/><path d="M4.5 2v4h6V2M4.5 14V9h7v5" fill="none" stroke="#1f5fae"/></svg>',
   undo: '<svg viewBox="0 0 16 16"><path d="M5 4L2 7l3 3" fill="none" stroke="#1f2328" stroke-width="1.4"/><path d="M2.5 7H10a4 4 0 010 8H7" fill="none" stroke="#1f2328" stroke-width="1.4"/></svg>',
@@ -111,7 +112,7 @@ const UNITS = {
 const TABS = [
   {
     name: 'Matemáticas', groups: [
-      { label: 'Regiones', items: [B('math', 'Matemáticas', cmd('math'), 'Región matemática'), B('text', 'Texto', cmd('text'), 'Región de texto (Ctrl+T o ")'), B('image', 'Imagen', () => insertImage(), 'Insertar imagen (o pegar con Ctrl+V)')] },
+      { label: 'Regiones', items: [B('math', 'Matemáticas', cmd('math'), 'Región matemática'), B('text', 'Texto', cmd('text'), 'Región de texto (Ctrl+T o ")'), B('image', 'Imagen', () => insertImage(), 'Insertar imagen (o pegar con Ctrl+V)'), B('area', 'Área', () => sheet.newArea(), 'Área plegable: agrupa regiones que se pueden ocultar')] },
       {
         label: 'Operadores', grid: [
           S('≔', 'Definir  ( : )', cmd('define')), S('=', 'Evaluar  ( = )', cmd('eval')), S('=', 'Igualdad lógica  (Ctrl+=)', cmd('op', '≡')),

@@ -9,6 +9,10 @@
     <AssemblyName>MathPad</AssemblyName>
     <RootNamespace>MathPad</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>wwwroot\icon.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Product>MathPad</Product>
+    <Copyright>MIT</Copyright>
     <SatelliteResourceLanguages>es;en</SatelliteResourceLanguages>
   </PropertyGroup>
 

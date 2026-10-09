@@ -10,7 +10,7 @@ sealed class MainForm : Form
 {
     readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     readonly string _startFile;
-    public string SelfTest;
+    public string SelfTest, SelfTestPdf;
     bool _dirty, _closing;
 
     public MainForm(string startFile)
@@ -77,6 +77,17 @@ sealed class MainForm : Form
             }
         }
         catch (Exception e) { result = "ERROR " + e.Message; }
+        if (SelfTestPdf is not null)
+        {
+            await _web.CoreWebView2.ExecuteScriptAsync("sheet.setPrintMode(true)");
+            var s = _web.CoreWebView2.Environment.CreatePrintSettings();
+            s.ShouldPrintBackgrounds = true;
+            s.ShouldPrintHeaderAndFooter = false;
+            s.MarginTop = s.MarginBottom = s.MarginLeft = s.MarginRight = 0;
+            s.PageWidth = 8.27;
+            s.PageHeight = 11.69;
+            result += await _web.CoreWebView2.PrintToPdfAsync(SelfTestPdf, s) ? " | pdf ok" : " | pdf ERROR";
+        }
         File.WriteAllText(SelfTest, result);
         _closing = true;
         Close();

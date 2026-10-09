@@ -83,6 +83,9 @@ namespace Calcpad.Core
 
         public int CompareTo(RealValue other)
         {
+            if ((Units is null && D == 0d) || (other.Units is null && other.D == 0d))
+                return D.CompareTo(other.D);
+
             var d = Unit.Convert(Units, other.Units, ',');
             return D.CompareTo(other.D * d);
         }
@@ -134,18 +137,26 @@ namespace Calcpad.Core
 
         public static RealValue operator -(RealValue a) => new(-a.D, a.Units, a.IsUnit);
 
-        public static RealValue operator +(RealValue a, RealValue b) =>
-
-            new(
+        // A unitless zero is compatible with any units (as in Mathcad), e.g. zeros in a stiffness matrix.
+        public static RealValue operator +(RealValue a, RealValue b)
+        {
+            if (b.Units is null && b.D == 0d) return a;
+            if (a.Units is null && a.D == 0d) return b;
+            return new(
                 a.D + b.D * Unit.Convert(a.Units, b.Units, '+'),
                 a.Units
             );
+        }
 
-        public static RealValue operator -(RealValue a, RealValue b) =>
-            new(
+        public static RealValue operator -(RealValue a, RealValue b)
+        {
+            if (b.Units is null && b.D == 0d) return a;
+            if (a.Units is null && a.D == 0d) return new(-b.D, b.Units);
+            return new(
                 a.D - b.D * Unit.Convert(a.Units, b.Units, '-'),
                 a.Units
             );
+        }
 
         public static RealValue operator *(RealValue a, RealValue b)
         {

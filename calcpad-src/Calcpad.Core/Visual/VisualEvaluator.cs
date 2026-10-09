@@ -78,9 +78,22 @@ namespace Calcpad.Core
                         Plot(parser, item, o, ++plotIndex);
                     else if (!string.IsNullOrWhiteSpace(item.Expr))
                     {
-                        parser.Parse(item.Expr);
-                        parser.Calculate(true);
-                        parser.Fill(o);
+                        try
+                        {
+                            parser.Parse(item.Expr);
+                            parser.Calculate(true);
+                            parser.Fill(o);
+                        }
+                        catch (MathParserException) when (item.Expr.Contains('|'))
+                        {
+                            // Mathcad: un 0 sin unidades es compatible con cualquier unidad (matrices con ceros).
+                            parser.ResetAfterError();
+                            var k = item.Expr.LastIndexOf('|');
+                            parser.Parse(item.Expr[..k]);
+                            parser.Calculate(true);
+                            parser.Fill(o);
+                            parser.ConvertTo(o, item.Expr[(k + 1)..]);
+                        }
                         if (item.Si) parser.ToSi(o);
                     }
                 }
@@ -254,6 +267,41 @@ namespace Calcpad.Core
                 var f = u.ConvertTo(target);
                 o.Re[k] *= f;
                 if (o.Im is not null) o.Im[k] *= f;
+                o.Units[k] = target.Text;
+            }
+        }
+
+        internal void ConvertTo(VisualOutput o, string unitText)
+        {
+            var target = UnitsParser.Parse(unitText.Trim(), _units, IsUs);
+            for (int k = 0; k < (o.Units?.Length ?? 0); ++k)
+            {
+                var u = UnitAt(k);
+                if (u is null && target.IsAngle)
+                {
+                    // Mathcad: un número sin unidades es un ángulo en radianes.
+                    var f = UnitsParser.Parse("rad", _units, IsUs).ConvertTo(target);
+                    o.Re[k] *= f;
+                    if (o.Im is not null) o.Im[k] *= f;
+                }
+                else if (u is null && target.IsDimensionless)
+                {
+                    var f = 1 / target.GetDimensionlessFactor();
+                    o.Re[k] *= f;
+                    if (o.Im is not null) o.Im[k] *= f;
+                }
+                else if (u is null)
+                {
+                    if (o.Re[k] != 0) throw new MathParserException($"The calculated units \"unitless\" are inconsistent with the target units \"{unitText}\".");
+                }
+                else if (!Unit.IsConsistent(u, target))
+                    throw new MathParserException($"The calculated units \"{u.Text}\" are inconsistent with the target units \"{unitText}\".");
+                else
+                {
+                    var f = u.ConvertTo(target);
+                    o.Re[k] *= f;
+                    if (o.Im is not null) o.Im[k] *= f;
+                }
                 o.Units[k] = target.Text;
             }
         }

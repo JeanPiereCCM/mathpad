@@ -15,20 +15,25 @@ export function importMcdx(xml, parts = {}) {
   const warnings = [];
   const regions = [];
   // Las regiones dentro de un área plegable tienen coordenadas relativas al área.
+  // Un área plegable de Mathcad se importa como línea de área + sus regiones (ocultas si está contraída).
   const list = [];
-  const collect = (container, ox, oy) => {
+  let areaSeq = 0;
+  const collect = (container, ox, oy, area) => {
     for (const reg of kids(container).filter(k => k.localName === 'region')) {
       const x = ox + (+reg.getAttribute('left') || 0), y = oy + (+reg.getAttribute('top') || 0);
       const body = reg.firstElementChild;
       if (body?.localName === 'Area' || body?.localName === 'area') {
+        const id = 'area' + (++areaSeq);
+        regions.push({ id, type: 'area', x: 0, y, h: +body.getAttribute('AreaHeight') || 40, collapsed: body.getAttribute('IsCollapsed') === 'true', area });
         const inner = kids(body).find(k => k.localName === 'regions');
-        if (inner) collect(inner, x, y);
-      } else if (body) list.push({ x, y, body, reg });
+        if (inner) collect(inner, x, y, id);
+      } else if (body) list.push({ x, y, body, reg, area });
     }
   };
   const top = kids(d.documentElement).find(k => k.localName === 'regions');
   if (top) collect(top, 0, 0);
-  for (const { x, y, body, reg } of list) {
+  for (const { x, y, body, reg, area } of list) {
+    const before = regions.length;
     try {
       if (body.localName === 'math') {
         const ctx = { unit: [], warnings };
@@ -49,15 +54,19 @@ export function importMcdx(xml, parts = {}) {
         const src = parts[img?.getAttribute('item-idref')]?.image;
         if (src) regions.push({ type: 'image', x, y, w: +img.getAttribute('display-width') || 200, h: +img.getAttribute('display-height') || 150, src });
         else warnings.push('imagen');
+      } else if (body.localName === 'plot') {
+        const p = plotRegion(body, x, y, warnings);
+        if (p) regions.push(p);
       } else warnings.push(body.localName);
     } catch (e) {
       warnings.push(body.localName + ': ' + e.message);
     }
+    if (area) for (let i = before; i < regions.length; i++) regions[i].area = area;
   }
   return { format: 'mathpad', version: 1, settings: {}, regions, warnings };
 }
 
-function idAtoms(e) {
+function idAtoms(e, inUnit) {
   let main = '', sub = '';
   const walk = n => {
     for (const c of n.childNodes) {
@@ -69,6 +78,8 @@ function idAtoms(e) {
   walk(e);
   main = main.trim();
   if (e.getAttribute('labels') === 'UNIT' && UNIT_MAP[main]) main = UNIT_MAP[main];
+  // En Mathcad el radián es adimensional (vale 1).
+  if (main === 'rad' && !sub && !inUnit && e.getAttribute('labels') !== 'VARIABLE') return chars('1');
   const out = chars(main).map(a => a.k === 'op' ? ch('_') : a);
   if (sub.trim()) out.push(box('sub', { s: [...sub.trim()].map(c => ch(c === "'" ? '′' : c)) }));
   return out;
@@ -81,10 +92,10 @@ function conv(e, ctx) {
     case 'localDefine': return [...conv(k[0], ctx), op('←'), ...conv(k[1], ctx)];
     case 'eval': {
       const uo = k.find(x => x.localName === 'unitOverride');
-      if (uo?.firstElementChild) ctx.unit = conv(uo.firstElementChild, ctx);
+      if (uo?.firstElementChild) ctx.unit = conv(uo.firstElementChild, { ...ctx, inUnit: true });
       return [...conv(k[0], ctx), op('=')];
     }
-    case 'id': return idAtoms(e);
+    case 'id': return idAtoms(e, ctx.inUnit);
     case 'real': return chars(e.textContent.trim());
     case 'str': return chars('"' + e.textContent + '"');
     case 'placeholder': return [];
@@ -105,6 +116,7 @@ function conv(e, ctx) {
     }
     case 'program': return [program(programLines(e, ctx))];
     case 'neg': return [op('−'), ...conv(k[0], ctx)];
+    case 'imag': return [...chars(e.textContent.trim()), ch('i')];
     case 'ComboBoxControl': {
       // Lista desplegable de Mathcad: se toma el valor elegido por su factor de escala.
       const vals = kids(k.find(x => x.localName === 'ComboBoxValues') || e);
@@ -145,12 +157,44 @@ function applyAtoms(e, ctx) {
     }
     case 'absval': return [box('abs', { a: A(0) })];
     case 'factorial': return [...A(0), op('!')];
+    case 'percent': return [...A(0), ch('%')];
     case 'indexer': return [...A(0), box('idx', { i: args.slice(1).flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx)) })];
     case 'transpose': return [...A(0), box('sup', { e: [ch('T')] })];
   }
   if (BOOL[name]) return [...A(0), op(BOOL[name]), ...A(1)];
   ctx.warnings.push(name);
   return [ch('?')];
+}
+
+// Gráfico XY de Mathcad: expresiones de los ejes (divididas por su unidad) y límites.
+function plotRegion(body, x, y, warnings) {
+  const xy = body.getElementsByTagName('xyPlot')[0] || body.firstElementChild;
+  const axis = name => [...xy.getElementsByTagName(name)][0];
+  const ctx = { unit: [], warnings };
+  const eqs = ax => ax ? [...ax.getElementsByTagName('plotEquation')].map(pe => {
+    const [ex, un] = kids(pe).filter(k => k.localName === 'math').map(mm => mm.firstElementChild);
+    const atoms = ex ? conv(ex, ctx) : [];
+    const unit = un && un.localName !== 'placeholder' ? conv(un, ctx) : [];
+    return { atoms, unit };
+  }) : [];
+  const xs = eqs(axis('xAxis')), ys = eqs(axis('yAxis'));
+  if (!ys.length) { warnings.push('plot'); return null; }
+  const withUnit = (q, plainOk) => q.unit.length && !plainOk ? [box('frac', { n: q.atoms, d: q.unit })] : q.atoms;
+  const yRow = ys.flatMap((q, i) => i ? [op(','), ...withUnit(q)] : withUnit(q));
+  const xq = xs[0];
+  const xRow = xq ? withUnit(xq, xq.atoms.every(a => a.k === 'ch' || a.k === 'sub')) : [];
+  const lim = (ax, which) => {
+    const dom = ax?.getElementsByTagName('xyDomain')[0];
+    const v = dom ? kids(dom).find(k => k.localName === which)?.firstElementChild : null;
+    return v && v.localName !== 'placeholder' ? conv(v, ctx) : [];
+  };
+  const size = xy.getElementsByTagName('graph-size')[0];
+  const f = {
+    ys: rowToJSON(newRow(yRow)), x: rowToJSON(newRow(xRow)),
+    xmin: rowToJSON(newRow(lim(axis('xAxis'), 'startValue'))), xmax: rowToJSON(newRow(lim(axis('xAxis'), 'endValue'))),
+    ymin: rowToJSON(newRow(lim(axis('yAxis'), 'startValue'))), ymax: rowToJSON(newRow(lim(axis('yAxis'), 'endValue')))
+  };
+  return { type: 'plot', x, y, w: Math.round(+size?.getAttribute('width') || 320), h: Math.round(+size?.getAttribute('height') || 210), f };
 }
 
 // Programa de Mathcad: cada sentencia es una línea. if/elseif/else -> "valor if condición".
