@@ -14,7 +14,7 @@ export function isSimpleProgram(lines) {
   return false;
   // solo "valor if condición" / "valor otherwise" / expresiones: se traduce con switch()
   return lines.every(l => arrowIndex(l) < 0 && kwIndex(l, 'break') < 0 && kwIndex(l, 'continue') < 0 &&
-    kwIndex(l, 'return') < 0 && !l.some(a => a.k === 'for' || a.k === 'while'));
+    kwIndex(l, 'return') < 0 && kwIndex(l, 'elseif') < 0 && !l.some(a => a.k === 'for' || a.k === 'while'));
 }
 
 export function compileProgram(lines, ctx) {
@@ -58,7 +58,9 @@ function body(c, lines) {
     const loop = items.find(a => a.k === 'for' || a.k === 'while');
     if (loop && items.length === 1) { c.chainOpen = false; compileLoop(c, loop); continue; }
 
-    const iIf = kwIndex(items, 'if'), iOther = kwIndex(items, 'otherwise');
+    const iElif = kwIndex(items, 'elseif');
+    if (iElif < 0) c.elif = null;
+    const iIf = iElif >= 0 ? iElif : kwIndex(items, 'if'), iOther = kwIndex(items, 'otherwise');
     const iRet = kwIndex(items, 'return'), iBrk = kwIndex(items, 'break'), iCont = kwIndex(items, 'continue');
     const cond = iIf >= 0 ? tr(items.slice(iIf + 1), c.ctx) : null;
     const head = iIf >= 0 ? items.slice(0, iIf) : iOther >= 0 ? items.slice(0, iOther) : items;
@@ -85,9 +87,20 @@ function body(c, lines) {
     const v = value(c, ia >= 0 ? head.slice(ia + 1) : head);
 
     if (iIf >= 0) {
-      if (!c.chainOpen) { c.out.push('qChain ← 0'); c.chainOpen = true; }
+      if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push('qChain ← 0'); c.chainOpen = true; }
       const g = guardExpr(c);
-      const when = g ? `(${g}) ∧ (${cond})` : cond;
+      let base = cond;
+      if (iElif >= 0) {
+        // la condición de la rama se fija una vez: todas sus sentencias corren juntas
+        if (c.elif?.cond !== cond) {
+          const f = 'qElif' + (++seq);
+          c.out.push(`${f} = if(qChain ≡ 0 ∧ (${cond}); 1; 0)`);
+          c.scope.add(f);
+          c.elif = { cond, f };
+        }
+        base = `${c.elif.f} ≡ 1`;
+      }
+      const when = g ? `(${g}) ∧ (${base})` : base;
       if (name) {
         if (!c.scope.has(name)) { c.out.push(`${name} = 0`); c.scope.add(name); }
         condSet(c, name, when, v);

@@ -26,7 +26,7 @@ export const BUILTIN_FN = new Set(('sin cos tan cot sec csc asin acos atan acot 
 const OP_TEXT = { '→': '→', ':=': '≔', '·': '·', '−': '−', '≡': '=', '..': '..', ',': ',', '←': '←', '/': '/', '×': '×' };
 
 function opNode(v) {
-  if (KEYWORDS.has(v)) return m('mo', { class: 'kw', lspace: '0.4em', rspace: '0.4em' }, v);
+  if (KEYWORDS.has(v)) return m('mo', { class: 'kw', lspace: '0.4em', rspace: '0.4em' }, v === 'elseif' ? 'else if' : v);
   const attrs = {};
   if (v === '≡') attrs.class = 'booleq';
   if (v === ',') { attrs.separator = 'true'; attrs.lspace = '0'; attrs.rspace = '0.25em'; }

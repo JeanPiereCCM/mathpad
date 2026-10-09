@@ -160,7 +160,7 @@ const TABS = [
       },
       {
         label: 'Programación', items: [B('prog', 'Programa', cmd('program'), 'Insertar programa (Ctrl+Shift+P)')], grid: [
-          W('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), W('if', 'Condición: valor if condición', cmd('keyword', 'if')), W('otherwise', 'En otro caso', cmd('keyword', 'otherwise')),
+          W('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), W('if', 'Condición: valor if condición', cmd('keyword', 'if')), W('else if', 'Otra condición (solo si las anteriores no se cumplieron)', cmd('keyword', 'elseif')), W('otherwise', 'En otro caso', cmd('keyword', 'otherwise')),
           W('for', 'Bucle: for i ∈ 1..n', cmd('loop', 'for')), W('while', 'Bucle: while condición', cmd('loop', 'while')), W('← local', 'Definición local  ( { )', cmd('op', '←')),
           W('break', 'Salir del bucle (break if condición)', cmd('keyword', 'break')), W('continue', 'Siguiente vuelta del bucle', cmd('keyword', 'continue')), W('return', 'Devolver un valor y terminar', cmd('keyword', 'return')),
           W('"texto"', 'Texto entre comillas (en una región matemática: ")', cmd('string'))

@@ -56,6 +56,8 @@ export function tr(items, ctx) {
           s = s.replace(/#/g, 'º').replace(/\./g, '_');
           // unidad de Mathcad con el mismo nombre que una variable (m, s…): literal "1m"
           const toks = items.slice(i + t.s, i + t.e);
+          // el gramo de Mathcad (gm): en MathPad g es la gravedad
+          if (toks.every(x => x.u) && s === 'gm') { pushOperand(out, '1g', 'x'); continue; }
           if (toks.every(x => x.u) && ctx.defined?.has(s)) { pushOperand(out, '1' + s, 'x'); continue; }
         }
         pushOperand(out, s, t.type === 'id' ? 'id' : 'num');
@@ -286,7 +288,7 @@ function progExpr(a, ctx) {
 }
 
 // Palabras clave de programa (son operadores en negrita).
-export const KEYWORDS = new Set(['if', 'otherwise', 'return', 'break', 'continue',
+export const KEYWORDS = new Set(['if', 'elseif', 'otherwise', 'return', 'break', 'continue',
   'simplify', 'expand', 'factor', 'solve', 'substitute', 'float', 'parfrac', 'laplace', 'invlaplace', 'coeffs']);
 function findKeyword(items) {
   for (let i = 0; i < items.length; i++) {

@@ -5,7 +5,7 @@ const kids = e => [...e.children];
 const chars = s => [...s].map(c => c === "'" || c === '´' || c === '`' ? ch('′') : c === '-' ? op('−') : ch(c));
 
 // Unidades de Mathcad que en Calcpad se escriben distinto.
-const UNIT_MAP = { tonnef: 'tf', tonf: 'tf', tonne: 't', gm: 'g', hr: 'h', sec: 's', kph: 'km/h', lbm: 'lb', liter: 'L', mL: 'mL' };
+const UNIT_MAP = { tonnef: 'tf', tonf: 'tf', tonne: 't', gm: 'gm', hr: 'h', sec: 's', kph: 'km/h', lbm: 'lb', liter: 'L', mL: 'mL' };
 
 const BOOL = { equal: '≡', lessThan: '<', greaterThan: '>', lessOrEqual: '≤', greaterOrEqual: '≥', notEqual: '≠', and: '∧', or: '∨' };
 
@@ -36,7 +36,10 @@ export function importMcdx(xml, parts = {}, calcXml = null) {
         list.push({ x, y, body, reg, area });
       } else if (body?.localName === 'Area' || body?.localName === 'area') {
         const id = 'area' + (++areaSeq);
-        regions.push({ id, type: 'area', x: 0, y, h: +body.getAttribute('AreaHeight') || 40, collapsed: body.getAttribute('IsCollapsed') === 'true', area });
+        const collapsed = body.getAttribute('IsCollapsed') === 'true';
+        // abierta: la altura real es la de la región (AreaHeight vale 1); cerrada: AreaHeight
+        const ah = collapsed ? +body.getAttribute('AreaHeight') : +reg.getAttribute('height') || +reg.getAttribute('actualHeight');
+        regions.push({ id, type: 'area', x: 0, y, h: ah > 2 ? ah : 40, collapsed, area });
         const inner = kids(body).find(k => k.localName === 'regions');
         if (inner) collect(inner, x, y, id);
       } else if (body) list.push({ x, y, body, reg, area });
@@ -209,9 +212,12 @@ function applyAtoms(e, ctx) {
     const v = bv ? conv(bv, ctx) : [];
     const bodyEl = kids(lam).find(x => x.localName !== 'boundVars');
     const bodyA = bodyEl ? conv(bodyEl, ctx) : [];
+    // Prime pone <lowerBound>/<upperBound> directo en el apply (el esquema dice <bounds>)
     const bounds = args.find(x => x.localName === 'bounds');
-    const lo = bounds?.children[0] ? conv(bounds.children[0], ctx) : [];
-    const hi = bounds?.children[1] ? conv(bounds.children[1], ctx) : [];
+    const lb = args.find(x => x.localName === 'lowerBound')?.firstElementChild ?? bounds?.children[0];
+    const ub = args.find(x => x.localName === 'upperBound')?.firstElementChild ?? bounds?.children[1];
+    const lo = lb ? conv(lb, ctx) : [];
+    const hi = ub ? conv(ub, ctx) : [];
     if (name === 'summation' || name === 'product') return [box(name === 'summation' ? 'sum' : 'prod', { v, f: lo, t: hi, a: bodyA })];
     if (name === 'integral') return [box('int', { f: lo, t: hi, a: bodyA, v })];
     if (name === 'derivative') return [box('der', { v, a: bodyA })];
@@ -289,7 +295,7 @@ function programLines(e, ctx) {
         if (part.localName === 'then') branch(part, () => [op('if'), ...conv(test.firstElementChild, ctx)]);
         if (part.localName === 'elseif') {
           const t2 = kids(part).find(x => x.localName === 'test'), then = kids(part).find(x => x.localName === 'then');
-          branch(then, () => [op('if'), ...conv(t2.firstElementChild, ctx)]);
+          branch(then, () => [op('elseif'), ...conv(t2.firstElementChild, ctx)]);
         }
         if (part.localName === 'else') branch(part, () => [op('otherwise')]);
       }

@@ -55,7 +55,7 @@ const BIN = {
   '+': [4, 'plus'], '−': [4, 'minus'],
   '·': [5, 'mult'], '×': [5, 'mult'], '/': [5, 'div']
 };
-const KEYWORDS = new Set(['if', 'otherwise', 'return']);
+const KEYWORDS = new Set(['if', 'elseif', 'otherwise', 'return']);
 const POSTFIX_SYM = new Set(['%', '°']);
 
 const apply = (op, ...args) => ({ x: `<ml:apply><ml:${op} />${args.map(a => a.x).join('')}</ml:apply>` });
@@ -325,9 +325,10 @@ class Cx {
     const ifXml = (c, body, more = '') => `<ml:if><ml:test>${c}</ml:test><ml:then><ml:program>${body}</ml:program></ml:then>${more}</ml:if>`;
     const out = [];
     let chain = [];                       // [cond, cuerpo] de los "v if c" seguidos
+    let firstWins = false;                // la cadena tiene "else if": gana la primera condición
     const close = other => {
       if (!chain.length) { if (other !== undefined) out.push(other); return; }
-      if (simple || (chain.length === 1)) {
+      if (simple || firstWins || (chain.length === 1)) {
         const [[c0, b0], ...rest] = chain;
         const more = rest.map(([c, b]) => `<ml:elseif><ml:test>${c}</ml:test><ml:then><ml:program>${b}</ml:program></ml:then></ml:elseif>`).join('') +
           (other !== undefined ? `<ml:else><ml:program>${other}</ml:program></ml:else>` : '');
@@ -341,11 +342,14 @@ class Cx {
         }
       }
       chain = [];
+      firstWins = false;
     };
     for (const items of lines) {
       const loop = items.length === 1 && (items[0].k === 'for' || items[0].k === 'while') ? items[0] : null;
       if (loop) { close(); out.push(this.loop(loop)); continue; }
-      const kIf = at(items, 'if'), kOther = at(items, 'otherwise');
+      const kElif = at(items, 'elseif');
+      if (kElif >= 0) firstWins = true;
+      const kIf = kElif >= 0 ? kElif : at(items, 'if'), kOther = at(items, 'otherwise');
       const kRet = at(items, 'return'), kBrk = at(items, 'break'), kCont = at(items, 'continue');
       const end = kIf >= 0 ? kIf : items.length;
       let stmt;

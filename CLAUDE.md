@@ -65,7 +65,19 @@ MATHPAD/
 - Plantillas incluidas: `node tools/build_templates.mjs` (fórmulas en texto lineal dentro del script).
 - Pruebas largas en el navegador (>45 s): lanzarlas sin esperar y leer `window.batchDone` después.
 - Prueba de compatibilidad: importar las hojas del usuario (lista en `wwwroot/_list.json`, no versionado)
-  y contar errores; 2026-10-09: 12 de 14 hojas sin errores.
+  y contar errores; 2026-10-09: 97,5 % de 956 cálculos, 12 de 14 hojas sin errores.
+
+### Formato .mcdx al exportar (mcdxExport.js; verificado con Mathcad Prime 11 por COM)
+- Sin `docProps/core.xml` (y su relación) `Open()` devuelve null; `Open()` exige ruta larga (no `JEANPI~1`).
+- `Synchronize()` vuelve antes de terminar: esperar o `result.xml` sale "Pending".
+- XML que Mathcad no entiende no da error: la región se abre como imagen `CorruptedRegion`.
+- Gráfico sin `width`/`height` en `<region>` cuelga Mathcad. `grid-size="Fine"` (0,25 cm) o Mathcad mueve todo.
+- Σ ∏ ∫ en Prime: `<ml:lowerBound>`/`<ml:upperBound>` dentro del apply (no `<ml:bounds>`); d/dx con `<ml:degree>`.
+- ComboBox: `ComboBoxScaleFactors` obligatorio; valores sin unidad; una cadena "1" va con comillas.
+- Trazas: symbol solo none/circle/triangle/plus/star; tipo solo `lines`.
+- Probar: `tools/mcdx_export_test.js` (consola) + `tools/mcdx_roundtrip.ps1` (Mathcad) + `tools/mcdx_compare.py`.
+- `else if` es palabra propia (gana la primera condición); varios `if` sueltos: gana el último (igual en Mathcad).
+- Gramo de Mathcad = `gm` (MathPad lo traduce `1g`); `g` es la gravedad.
 
 ## Limitaciones conocidas (pendientes)
 - Mathcad: gráficos 3D/contorno, odesolve (solo rkfixed/Rkadapt), etiquetas de unidades al escribir,
