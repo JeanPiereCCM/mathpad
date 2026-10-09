@@ -6,6 +6,7 @@ import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
 import { drawPlot } from './plot.js';
 import { makeControl, openControl } from './controls.js';
+import { evaluateSymbolic, toCas } from './cas.js';
 import { newTableData, renderTable, readTable, tableItems, tableNames, addColumn, removeColumn } from './tables.js';
 import { spanishError } from './i18n.js';
 import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
@@ -521,7 +522,8 @@ export class Sheet {
         math.append(u);
       }
     }
-    const err = out && !out.ok;
+    if (it.some(a => a.k === 'op' && a.v === '→')) this.appendSymbolic(r, math);
+    const err = (out && !out.ok) || r.sym?.error;
     r.el.classList.toggle('err', !!err);
     this.applyRegionStyle(r);
     r.el.classList.toggle('disabled', !!r.disabled);
@@ -537,6 +539,41 @@ export class Sheet {
       r.el.append(msg);
     }
     if (editing && this.editing.editor) this.redrawCaret();
+  }
+
+  // Resultado simbólico: se calcula aparte (cas.js) y se guarda en r.sym.
+  appendSymbolic(r, math) {
+    const funcs = this.symbolicFunctions(r);
+    const key = JSON.stringify([rowToJSON(r.root), funcs]);
+    if (r.sym?.key === key) {
+      if (r.sym.atoms) math.append(renderRow(newRow(r.sym.atoms), this.ctx()));
+      else if (r.sym.error) math.append(m('mtext', { class: 'lerr' }, '  ' + r.sym.error));
+      return;
+    }
+    math.append(m('mi', { class: 'ph', mathvariant: 'normal' }, '…'));
+    if (r.symPending === key) return;
+    r.symPending = key;
+    evaluateSymbolic(r.root.items, funcs).then(atoms => { r.sym = { key, atoms }; })
+      .catch(e => { r.sym = { key, error: 'No se pudo resolver: ' + (e.message || e) }; })
+      .finally(() => { r.symPending = null; if (this.regions.includes(r)) this.renderMath(r); });
+  }
+
+  // Funciones definidas antes de la región (f(x) := …) para el motor simbólico.
+  symbolicFunctions(r) {
+    const out = [];
+    for (const q of this.regions) {
+      if (q === r || q.type !== 'math' || this.sortKey(q) > this.sortKey(r)) continue;
+      const it = q.root.items;
+      const k = it.findIndex(a => a.k === 'op' && a.v === ':=');
+      if (k < 2 || it[k - 1].k !== 'paren') continue;
+      try {
+        const name = toCas(it.slice(0, k - 1));
+        const params = splitTop(it[k - 1].rows.a.items).map(p => toCas(p));
+        const end = it[it.length - 1]?.k === 'op' && it[it.length - 1].v === '=' ? it.length - 1 : it.length;
+        out.push({ name, params, body: toCas(it.slice(k + 1, end)) });
+      } catch { }
+    }
+    return out;
   }
 
   renderText(r) {
@@ -1431,6 +1468,7 @@ export class Sheet {
       if (e.shiftKey && kl === 'd') { consume(); return ed.insertBox('der'); }
       switch (kl) {
         case 'g': consume(); return ed.greek();
+        case '.': consume(); return ed.symbolic();
         case 'm': consume(); return this.ui.matrixDialog?.();
         case '=': consume(); return ed.insertOp('≡');
         case '9': consume(); return ed.insertOp('≤');
@@ -1611,6 +1649,7 @@ export class Sheet {
       case 'keyword': return ed().insertKeyword(args[0]);
       case 'loop': return ed().insertLoop(args[0]);
       case 'string': return ed().insertString();
+      case 'symbolic': return ed().symbolic(args[0]);
       case 'column': {
         const e = ed();
         e.wrap('sup');

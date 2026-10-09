@@ -152,6 +152,15 @@ const TABS = [
       },
       { label: 'Símbolos', items: [B('greek', 'Griegas', () => paletteDialog('Letras griegas', GREEK_LIST, c => sheet.command('char', c)), 'Letras griegas (o escriba la letra y pulse Ctrl+G)'), B('units', 'Unidades', () => unitsDialog(), 'Insertar unidades')] },
       {
+        label: 'Simbólico', grid: [
+          S('→', 'Evaluación simbólica  (Ctrl+.)', cmd('symbolic')), S('<span style="font:11px Segoe UI">simplify</span>', 'Simplificar', cmd('symbolic', 'simplify')),
+          S('<span style="font:11px Segoe UI">expand</span>', 'Expandir', cmd('symbolic', 'expand')), S('<span style="font:11px Segoe UI">factor</span>', 'Factorizar', cmd('symbolic', 'factor')),
+          S('<span style="font:11px Segoe UI">solve</span>', 'Resolver para una variable: solve, x', cmd('symbolic', 'solve')), S('<span style="font:11px Segoe UI">substitute</span>', 'Sustituir: substitute, x=valor', cmd('symbolic', 'substitute')),
+          S('<span style="font:11px Segoe UI">float</span>', 'Valor numérico: float, decimales', cmd('symbolic', 'float')), S('<span style="font:11px Segoe UI">parfrac</span>', 'Fracciones parciales', cmd('symbolic', 'parfrac')),
+          S('<span style="font:11px Segoe UI">laplace</span>', 'Transformada de Laplace: laplace, t, s', cmd('symbolic', 'laplace'))
+        ]
+      },
+      {
         label: 'Constantes', grid: [S('π', 'Pi  (p + Ctrl+G)', cmd('char', 'π')), S('e', 'Número e', cmd('char', 'e')), S('∞', 'Infinito', cmd('char', '∞')), S('g', 'Gravedad (9.807 m/s²)', cmd('char', 'g'))]
       },
       {

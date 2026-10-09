@@ -256,7 +256,8 @@ function progExpr(a, ctx) {
 }
 
 // Palabras clave de programa (son operadores en negrita).
-export const KEYWORDS = new Set(['if', 'otherwise', 'return', 'break', 'continue']);
+export const KEYWORDS = new Set(['if', 'otherwise', 'return', 'break', 'continue',
+  'simplify', 'expand', 'factor', 'solve', 'substitute', 'float', 'parfrac', 'laplace', 'invlaplace', 'coeffs']);
 function findKeyword(items) {
   for (let i = 0; i < items.length; i++) {
     const a = items[i];
@@ -268,6 +269,7 @@ function findKeyword(items) {
 // Expresión completa de una región matemática.
 export function regionExpr(region, ctx) {
   const items = region.root.items;
+  if (items.some(a => a.k === 'op' && a.v === '→')) return null;   // simbólico: lo resuelve cas.js
   const evalIdx = items.length && items[items.length - 1].k === 'op' && items[items.length - 1].v === '=' ? items.length - 1 : -1;
   const body = evalIdx >= 0 ? items.slice(0, evalIdx) : items;
   const defIdx = body.findIndex(a => a.k === 'op' && a.v === ':=');

@@ -119,6 +119,22 @@ export class MathEditor {
     this.changed();
   }
 
+  // Evaluación simbólica (Ctrl+.): "expresión →"
+  symbolic(keyword) {
+    this.leaveSub();
+    this.sel = null;
+    const it = this.root.items;
+    if (it.length && it[it.length - 1].k === 'op' && it[it.length - 1].v === '=') { it.pop(); this.region.unit.items.length = 0; }
+    let arrow = it.findIndex(a => a.k === 'op' && a.v === '→');
+    if (arrow < 0) { insertAt(this.root, it.length, [op('→')]); arrow = it.length - 1; }
+    if (keyword) {
+      const add = keyword === 'solve' || keyword === 'substitute' || keyword === 'float' ? [op(keyword), op(',')] : [op(keyword)];
+      insertAt(this.root, arrow, add);
+      this.set(this.root, arrow + add.length);
+    } else this.set(this.root, arrow);
+    this.changed();
+  }
+
   // Operadores que envuelven el operando subrayado: / √ ^ ( ) | [ ]
   wrap(kind) {
     this.leaveSub();

@@ -23,7 +23,7 @@ export const BUILTIN_FN = new Set(('sin cos tan cot sec csc asin acos atan acot 
   'lsolve submatrix sum average mean norm sort rsort reverse range trace rank eigenvals eigenvecs lookup vlookup ' +
   'hlookup linterp interp floor round sec csc find minerr maximize minimize rkfixed rkadapt odesolve READEXCEL READPRN READCSV WRITEEXCEL WRITEPRN dot cross mean median stdev var').split(' '));
 
-const OP_TEXT = { ':=': '≔', '·': '·', '−': '−', '≡': '=', '..': '..', ',': ',', '←': '←', '/': '/', '×': '×' };
+const OP_TEXT = { '→': '→', ':=': '≔', '·': '·', '−': '−', '≡': '=', '..': '..', ',': ',', '←': '←', '/': '/', '×': '×' };
 
 function opNode(v) {
   if (KEYWORDS.has(v)) return m('mo', { class: 'kw', lspace: '0.4em', rspace: '0.4em' }, v);
@@ -33,6 +33,7 @@ function opNode(v) {
   if (v === '!') attrs.form = 'postfix';
   if (v === '/') { attrs.lspace = '0'; attrs.rspace = '0'; }
   if (v === ':=') { attrs.lspace = '0.25em'; attrs.rspace = '0.25em'; }
+  if (v === '→') { attrs.lspace = '0.35em'; attrs.rspace = '0.35em'; attrs.class = 'symarrow'; }
   return m('mo', attrs, OP_TEXT[v] ?? v);
 }
 
