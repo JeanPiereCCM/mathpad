@@ -22,8 +22,45 @@ export const DEFAULT_STYLES = {
 export const DEFAULT_HEADER = { l: '', c: '', r: '' };
 export const DEFAULT_FOOTER = { l: '', c: '', r: '' };
 
-export const FONT_FALLBACK = ['Cambria Math', 'Cambria', 'Times New Roman', 'Georgia', 'Book Antiqua', 'Garamond',
-  'Calibri', 'Arial', 'Segoe UI', 'Tahoma', 'Verdana', 'Trebuchet MS', 'Franklin Gothic Book', 'Century Gothic', 'Consolas', 'Courier New'];
+// Fuentes con tabla MATH (OpenType): dibujan bien raíces, fracciones, Σ y paréntesis estirables.
+export const MATH_FONTS = ['Cambria Math', 'STIX Two Math', 'STIX Math', 'Latin Modern Math', 'XITS Math', 'Libertinus Math',
+  'Asana Math', 'TeX Gyre Termes Math', 'TeX Gyre Pagella Math', 'TeX Gyre Bonum Math', 'TeX Gyre Schola Math', 'TeX Gyre DejaVu Math',
+  'Noto Sans Math', 'Fira Math', 'GFS Neohellenic Math', 'Garamond-Math', 'Erewhon Math', 'Concrete Math', 'Euler Math', 'Lete Sans Math', 'NewComputerModernMath'];
+// Fuente de texto que acompaña a cada fuente matemática (para identificadores en cursiva verdadera).
+const TEXT_OF = { 'Cambria Math': 'Cambria', 'STIX Two Math': 'STIX Two Text', 'STIX Math': 'STIX', 'Latin Modern Math': 'Latin Modern Roman',
+  'XITS Math': 'XITS', 'Libertinus Math': 'Libertinus Serif', 'TeX Gyre Termes Math': 'TeX Gyre Termes', 'TeX Gyre Pagella Math': 'TeX Gyre Pagella',
+  'TeX Gyre Bonum Math': 'TeX Gyre Bonum', 'TeX Gyre Schola Math': 'TeX Gyre Schola', 'TeX Gyre DejaVu Math': 'DejaVu Serif',
+  'Noto Sans Math': 'Noto Sans', 'Fira Math': 'Fira Sans', 'Asana Math': 'Palatino Linotype' };
+// Operadores y estructuras (√, fracciones, Σ, paréntesis) siempre con una fuente matemática coherente.
+export const MATH_OPS_FALLBACK = '"Cambria Math", "STIX Two Math", "Latin Modern Math", "XITS Math", "Libertinus Math", "Asana Math", "TeX Gyre Termes Math", "Noto Sans Math", serif';
+export const isMathFont = f => MATH_FONTS.includes(f);
+
+export const FONT_FALLBACK = [...MATH_FONTS.slice(0, 8), 'Cambria', 'Times New Roman', 'Georgia', 'Book Antiqua', 'Garamond', 'Palatino Linotype',
+  'Calibri', 'Arial', 'Segoe UI', 'Tahoma', 'Verdana', 'Trebuchet MS', 'Franklin Gothic Book', 'Century Gothic', 'Candara', 'Corbel', 'Constantia',
+  'Bahnschrift', 'Consolas', 'Courier New', 'Lucida Console', 'Sitka Text'];
+
+// ¿Está instalada la fuente? (document.fonts.check siempre dice que sí para fuentes del sistema: se mide el texto).
+let fontCanvas;
+export function fontAvailable(name) {
+  try {
+    const ctx = (fontCanvas ||= document.createElement('canvas')).getContext('2d');
+    const probe = 'mmmMMMwwwlli10Σ√';
+    return ['monospace', 'serif', 'sans-serif'].some(base => {
+      ctx.font = `40px ${base}`;
+      const w0 = ctx.measureText(probe).width;
+      ctx.font = `40px "${name}", ${base}`;
+      return ctx.measureText(probe).width !== w0;
+    });
+  } catch { return true; }
+}
+
+// Lista ordenada para los selectores: primero las fuentes matemáticas instaladas, luego las demás.
+export function orderFonts(list) {
+  const set = new Set(list);
+  const math = MATH_FONTS.filter(f => set.has(f));
+  const rest = [...set].filter(f => !isMathFont(f)).sort((a, b) => a.localeCompare(b));
+  return { math, rest };
+}
 
 export function mergeStyles(s) {
   const out = {};
@@ -41,24 +78,31 @@ export function pageMetrics(page) {
   return { w: W, h: H, ml, mr, mt, mb, cw: W - ml - mr, ch: H - mt - mb, widthIn: w / 25.4, heightIn: h / 25.4, cssSize: `${w}mm ${h}mm` };
 }
 
-const fontStack = f => f ? `"${f}", "Cambria Math", serif` : 'inherit';
+// Identificadores y números: la fuente elegida (o su compañera de texto, con cursiva verdadera).
+const identStack = f => {
+  const t = TEXT_OF[f];
+  return (t ? `"${t}", ` : '') + `"${f}", "Cambria", "Cambria Math", serif`;
+};
+const fontStack = f => f ? identStack(f) : 'var(--m-font)';
 
 // Variables CSS que usan app.css y render.js.
 export function applyStyles(el, styles) {
   const s = mergeStyles(styles);
   const set = (k, v) => el.style.setProperty(k, v);
+  const mf = s.math.font || 'Cambria Math';
   set('--m-size', s.math.size + 'px');
-  set('--m-font', `"${s.math.font || 'Cambria Math'}", "Cambria Math", serif`);
+  set('--m-font', identStack(mf));
+  set('--m-ops', isMathFont(mf) ? `"${mf}", ${MATH_OPS_FALLBACK}` : MATH_OPS_FALLBACK);
   for (const k of ['variable', 'unit', 'constant', 'function', 'number']) {
     set(`--${k}-color`, s[k].color);
     set(`--${k}-weight`, s[k].bold ? 'bold' : 'normal');
     set(`--${k}-font`, fontStack(s[k].font));
   }
-  set('--tx-font', `"${s.text.font}", Calibri, sans-serif`);
+  set('--tx-font', `"${s.text.font}", Calibri, Carlito, "Segoe UI", sans-serif`);
   set('--tx-size', s.text.size + 'px');
   set('--tx-color', s.text.color);
   for (const k of ['h1', 'h2', 'h3']) {
-    set(`--${k}-font`, s[k].font ? `"${s[k].font}", sans-serif` : 'inherit');
+    set(`--${k}-font`, s[k].font ? `"${s[k].font}", var(--tx-font)` : 'inherit');
     set(`--${k}-size`, s[k].size + 'px');
     set(`--${k}-color`, s[k].color);
     set(`--${k}-weight`, s[k].bold ? 'bold' : 'normal');

@@ -1,6 +1,6 @@
 // Pestañas Formato, Cálculo y Documento, y sus diálogos: estilos, página, encabezado y pie,
 // opciones predeterminadas, propiedades y buscar/reemplazar.
-import { DEFAULT_STYLES, FONT_FALLBACK, PAPERS, mergeStyles } from './docstyle.js';
+import { DEFAULT_STYLES, FONT_FALLBACK, PAPERS, mergeStyles, orderFonts, fontAvailable, isMathFont } from './docstyle.js';
 import { DEFAULT_SETTINGS, mergeSettings } from './sheet.js';
 
 const $ = s => document.querySelector(s);
@@ -16,19 +16,42 @@ function saveUserDefaults(s) {
   try { localStorage.setItem(DEFAULTS_KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 
+// Lista de fuentes: la del sistema (programa) o, en el servidor de desarrollo, las conocidas que estén instaladas.
 async function loadFonts() {
-  if (!H.api.host) return;
-  try {
-    const list = await H.api.call('fonts');
-    if (list?.length) fonts = [...new Set([...FONT_FALLBACK.filter(f => list.includes(f)), ...list])];
-    for (const sel of document.querySelectorAll('select.fontsel')) fillFonts(sel, sel.value);
-  } catch { }
+  let list = null;
+  if (H.api.host) { try { list = await H.api.call('fonts'); } catch { } }
+  if (!list?.length) list = FONT_FALLBACK.filter(fontAvailable);
+  if (!list.length) list = FONT_FALLBACK;
+  fonts = list;
+  for (const sel of document.querySelectorAll('select.fontsel')) fillFonts(sel, sel.value, sel.dataset.empty === '1');
 }
 
 function fillFonts(sel, value, allowEmpty) {
+  const { math, rest } = orderFonts(fonts);
+  const opt = f => `<option value="${f}" style="font-family:'${f}'">${f}</option>`;
   sel.innerHTML = (allowEmpty ? '<option value="">(igual que la base)</option>' : '') +
-    fonts.map(f => `<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
+    (math.length ? `<optgroup label="Fuentes matemáticas">${math.map(opt).join('')}</optgroup>` : '') +
+    `<optgroup label="${math.length ? 'Otras fuentes' : 'Fuentes'}">${rest.map(opt).join('')}</optgroup>`;
+  if (allowEmpty) sel.dataset.empty = '1';
+  if (value && !fonts.includes(value)) sel.insertAdjacentHTML('beforeend', opt(value));
   sel.value = value ?? '';
+}
+
+// Elige la fuente en el selector; si la hoja usa una que no está instalada, se agrega para que se vea.
+function setFontValue(sel, f) {
+  if (f && ![...sel.options].some(o => o.value === f)) sel.insertAdjacentHTML('beforeend', `<option value="${f}">${f} (no instalada)</option>`);
+  sel.value = f ?? '';
+}
+
+// Tamaños fuera de la lista (p. ej. 11,5 pt) se agregan para que el selector no quede en blanco.
+function setSizeValue(sel, pt) {
+  const v = String(pt);
+  if (![...sel.options].some(o => o.value === v)) {
+    const o = new Option(v, v);
+    const after = [...sel.options].find(x => +x.value > pt);
+    sel.insertBefore(o, after || null);
+  }
+  sel.value = v;
 }
 
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36];
@@ -206,13 +229,14 @@ export function syncPanels() {
   $('#c-origin').value = String(s.origin);
   $('#c-deg').value = String(s.degrees);
   $('#c-units').value = s.unitSystem || 'si';
+  $('#st-units').textContent = { si: 'SI', uscs: 'USCS', none: 'Unidades de los datos' }[s.unitSystem] || 'SI';
   const st = mergeStyles(s.styles);
   const rs = r?.style || {};
-  $('#m-font').value = rs.font || st.math.font;
-  $('#m-size').value = String(pxToPt(rs.size || st.math.size));
+  setFontValue($('#m-font'), rs.font || st.math.font);
+  setSizeValue($('#m-size'), pxToPt(rs.size || st.math.size));
   $('#m-color').value = rs.color || st.variable.color;
-  $('#t-font').value = st.text.font;
-  $('#t-size').value = String(pxToPt(st.text.size));
+  setFontValue($('#t-font'), st.text.font);
+  setSizeValue($('#t-size'), pxToPt(st.text.size));
 }
 
 // ---------- diálogos ----------
@@ -333,23 +357,30 @@ export function optionsDialog() {
       <tr><td>ORIGIN</td><td><select id="o-origin">${opt(0, '0', cur.origin)}${opt(1, '1', cur.origin)}</select></td></tr>
       <tr><td>Ángulos</td><td><select id="o-deg">${opt(1, 'Radianes', cur.degrees)}${opt(0, 'Grados', cur.degrees)}</select></td></tr>
       <tr><td>Cálculo automático</td><td><input type="checkbox" id="o-auto" ${cur.autoCalc ? 'checked' : ''}></td></tr>
+      <tr><th colspan="2">Fuentes</th></tr>
+      <tr><td>Matemáticas</td><td><select id="o-mfont" class="fontsel" style="width:190px"></select> <input type="number" id="o-msize" min="5" max="72" step="0.5" value="${pxToPt(cur.styles.math.size)}" style="width:60px" title="Tamaño (pt)"> pt</td></tr>
+      <tr><td>Texto</td><td><select id="o-tfont" class="fontsel" style="width:190px"></select> <input type="number" id="o-tsize" min="5" max="72" step="0.5" value="${pxToPt(cur.styles.text.size)}" style="width:60px" title="Tamaño (pt)"> pt</td></tr>
       <tr><th colspan="2">Hoja</th></tr>
       <tr><td>Papel</td><td><select id="o-paper">${Object.keys(PAPERS).map(k => opt(k, k, cur.page.paper)).join('')}</select>
         <label><input type="checkbox" id="o-land" ${cur.page.landscape ? 'checked' : ''}> Horizontal</label></td></tr>
       <tr><td>Cuadrícula</td><td><input type="checkbox" id="o-grid" ${cur.grid ? 'checked' : ''}></td></tr>
       <tr><td>Autor</td><td><input type="text" id="o-author" value="${H.api.escapeHtml(cur.author || '')}" style="width:220px"></td></tr>
     </table>
-    <p style="color:#6b7280">Fuentes, encabezado y pie: arme una hoja como la quiere y use «Tomar de la hoja actual».</p>
+    <p style="color:#6b7280">Colores de variables y unidades, encabezado y pie: arme una hoja como la quiere y use «Tomar de la hoja actual».</p>
     <div class="actions"><button class="btn" data-a="reset">Valores de fábrica</button><button class="btn" data-a="take">Tomar de la hoja actual</button><span style="flex:1"></span>
       <button class="btn" data-a="no">Cancelar</button><button class="btn primary" data-a="ok">Guardar</button></div>`;
   H.api.openModal(html, (d, close) => {
     const q = id => d.querySelector(id);
+    fillFonts(q('#o-mfont'), cur.styles.math.font);
+    fillFonts(q('#o-tfont'), cur.styles.text.font);
     const read = () => ({
       notation: q('#o-not').value, decimals: +q('#o-dec').value, expThreshold: +q('#o-exp').value, trailingZeros: q('#o-zeros').checked,
       unitSystem: q('#o-units').value, origin: +q('#o-origin').value, degrees: +q('#o-deg').value, autoCalc: q('#o-auto').checked,
       grid: q('#o-grid').checked, author: q('#o-author').value,
       page: { ...cur.page, paper: q('#o-paper').value, landscape: q('#o-land').checked },
-      styles: cur.styles, header: cur.header, footer: cur.footer
+      styles: { ...cur.styles, math: { ...cur.styles.math, font: q('#o-mfont').value, size: ptToPx(+q('#o-msize').value || 11) },
+        text: { ...cur.styles.text, font: q('#o-tfont').value, size: ptToPx(+q('#o-tsize').value || 11) } },
+      header: cur.header, footer: cur.footer
     });
     const save = s => { saveUserDefaults(s); sheet.userDefaults = s; H.api.toast('Opciones guardadas: se usarán en las hojas nuevas.'); close(); };
     q('[data-a=ok]').onclick = () => save(read());
