@@ -18,6 +18,9 @@ namespace Calcpad.Core
         public string XMin { get; set; }
         public string XMax { get; set; }
         public int Samples { get; set; } = 200;
+        public VisualLine[] Guesses { get; set; }
+        public VisualConstraint[] Constraints { get; set; }
+        public VisualSolverLine[] Solvers { get; set; }
     }
 
     public sealed class VisualTrace
@@ -72,6 +75,11 @@ namespace Calcpad.Core
             var plotIndex = 0;
             foreach (var item in items)
             {
+                if (item.Type == "solve")
+                {
+                    VisualSolver.Run(parser, item, outputs);
+                    continue;
+                }
                 var o = new VisualOutput { Id = item.Id };
                 try
                 {
@@ -254,12 +262,12 @@ namespace Calcpad.Core
         }
 
         // Results in SI, like Mathcad when no unit is typed after the result.
-        internal void ToSystem(VisualOutput o, string system)
+        internal void ToSystem(VisualOutput o, string system, IList<RealValue> vals = null)
         {
             if (o.Units is null) return;
             for (int k = 0; k < o.Units.Length; ++k)
             {
-                var u = UnitAt(k);
+                var u = vals is null ? UnitAt(k) : vals[k].Units;
                 var text = u?.SystemText(system);
                 if (text is null || text == u.Text) continue;
                 Unit target;
@@ -272,12 +280,12 @@ namespace Calcpad.Core
             }
         }
 
-        internal void ConvertTo(VisualOutput o, string unitText)
+        internal void ConvertTo(VisualOutput o, string unitText, IList<RealValue> vals = null)
         {
             var target = UnitsParser.Parse(unitText.Trim(), _units, IsUs);
             for (int k = 0; k < (o.Units?.Length ?? 0); ++k)
             {
-                var u = UnitAt(k);
+                var u = vals is null ? UnitAt(k) : vals[k].Units;
                 if (u is null && target.IsAngle)
                 {
                     // Mathcad: un número sin unidades es un ángulo en radianes.

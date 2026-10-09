@@ -20,7 +20,7 @@ export const BUILTIN_FN = new Set(('sin cos tan cot sec csc asin acos atan acot 
   'ln log exp sqrt cbrt root abs sign max min floor ceil ceiling round trunc mod gcd lcm if switch not ' +
   're im phase random fact len n_rows n_cols rows cols length transp det inverse identity augment stack ' +
   'lsolve submatrix sum average mean norm sort rsort reverse range trace rank eigenvals eigenvecs lookup vlookup ' +
-  'hlookup linterp interp floor round sec csc').split(' '));
+  'hlookup linterp interp floor round sec csc find minerr maximize minimize rkfixed rkadapt odesolve READEXCEL READPRN READCSV WRITEEXCEL WRITEPRN dot cross mean median stdev var').split(' '));
 
 const OP_TEXT = { ':=': '≔', '·': '·', '−': '−', '≡': '=', '..': '..', ',': ',', '←': '←', '/': '/', '×': '×' };
 
@@ -168,7 +168,7 @@ function renderBox(a, ctx) {
     }
     case 'prog': {
       const t = m('mtable', { class: 'prog', columnalign: 'left' });
-      for (const n of a.order) t.append(m('mtr', null, m('mtd', { columnalign: 'left' }, R(a, n, ctx))));
+      for (const n of a.order) t.append(m('mtr', null, m('mtd', { columnalign: 'left' }, R(a, n, ctx), ctx.lineResult?.(a.rows[n]) ?? null)));
       return m('mrow', { class: 'progwrap' }, t);
     }
   }

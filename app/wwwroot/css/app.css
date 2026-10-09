@@ -219,3 +219,12 @@ math.mp .index mi, math.mp .index mn { color: #000; }
 .dlg code { font: 12px Consolas, monospace; background: #f3f4f6; padding: 0 3px; border-radius: 2px; }
 math.mp mtable.loop mtd { padding: .05em 0; text-align: left; }
 math.mp mtable.loop mtd.loopbody { padding-left: 1em; }
+
+/* ---------- bloque de solución ---------- */
+.solveblock { border: 1.5px solid #6b8cc4; border-radius: 3px; min-width: 200px; background: #fff; }
+.solveblock .sf { padding: 2px 8px 4px; min-height: 26px; }
+.solveblock .sf + .sf { border-top: 1px solid #c9d6ea; }
+.solveblock .slabel { font: 10.5px "Segoe UI", sans-serif; color: #4b6a9c; }
+.solveblock math.mp mtable.prog { border-left: 0; }
+math.mp mtext.lerr { color: var(--err); font: 12px "Segoe UI", sans-serif; }
+.region.solve.err .solveblock { border-color: var(--err); }

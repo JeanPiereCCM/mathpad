@@ -1,6 +1,6 @@
 // La hoja: páginas A4, regiones (matemáticas, texto, gráfico, imagen), cruz de inserción,
 // selección, arrastre, deshacer y recálculo automático.
-import { newRow, box, rowToJSON, rowFromJSON, isLetter, tokenizeChars } from './model.js';
+import { newRow, box, program, rowToJSON, rowFromJSON, isLetter, tokenizeChars } from './model.js';
 import { renderRow, valueNode, unitNode, m } from './render.js';
 import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
@@ -40,6 +40,15 @@ export function mergeSettings(...list) {
 }
 
 const PLOT_FIELDS = ['ys', 'x', 'xmin', 'xmax', 'ymin', 'ymax'];
+const SOLVE_FIELDS = ['g', 'c', 's'];
+const SOLVE_LABELS = { g: 'Valores de prueba', c: 'Restricciones', s: 'Solucionador' };
+const OWNER_TYPES = new Set(['plot', 'solve']);
+
+// Líneas de una sección del bloque de solución (cada sección es un programa sin barra).
+export function sectionLines(row) {
+  const p = row.items.find(a => a.k === 'prog');
+  return p ? p.order.map(n => p.rows[n]) : [row];
+}
 
 export class Sheet {
   constructor(scroller, bridge, ui) {
@@ -119,6 +128,7 @@ export class Sheet {
     if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit) };
     if (r.type === 'text') return { ...base, w: r.w, html: r.html };
     if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
+    if (r.type === 'solve') return { ...base, f: Object.fromEntries(SOLVE_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
     if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
     return base;
@@ -129,6 +139,7 @@ export class Sheet {
     if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); }
     if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
     if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
+    if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
     if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
     return r;
@@ -409,6 +420,11 @@ export class Sheet {
     return this.addRegion({ id: newId(), type: 'plot', x, y, w: 320, h: 210, f });
   }
 
+  newSolve(x, y) {
+    const f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, newRow([program([newRow()])])]));
+    return this.addRegion({ id: newId(), type: 'solve', x, y, f });
+  }
+
   newImage(x, y, src, w, h) {
     const max = PAGE.cw - x;
     if (w > max) { h = h * max / w; w = max; }
@@ -423,6 +439,7 @@ export class Sheet {
     if (r.type === 'math') this.renderMath(r);
     else if (r.type === 'text') this.renderText(r);
     else if (r.type === 'plot') this.renderPlot(r);
+    else if (r.type === 'solve') this.renderSolve(r);
     else if (r.type === 'image') this.renderImage(r);
     else if (r.type === 'area') this.renderArea(r);
   }
@@ -707,6 +724,73 @@ export class Sheet {
     }
   }
 
+  renderSolve(r) {
+    const editingField = this.editing?.plot === r ? this.editing.region.field : null;
+    const box = document.createElement('div');
+    box.className = 'solveblock';
+    for (const k of SOLVE_FIELDS) {
+      const d = document.createElement('div');
+      d.className = 'sf';
+      d.dataset.field = k;
+      const lab = document.createElement('div');
+      lab.className = 'slabel';
+      lab.textContent = SOLVE_LABELS[k];
+      const ctx = this.ctx({ lineResult: row => this.solveLineNode(r, k, row) });
+      d.append(lab, m('math', { class: 'mp' }, renderRow(r.f[k], ctx)));
+      box.append(d);
+    }
+    r.el.replaceChildren(box);
+    const err = SOLVE_FIELDS.some(k => sectionLines(r.f[k]).some((_, i) => this.results.get(`${r.id}:${k}:${i}`)?.ok === false));
+    r.el.classList.toggle('err', err);
+    if (editingField) this.redrawCaret();
+  }
+
+  solveLineNode(r, k, row) {
+    const i = sectionLines(r.f[k]).indexOf(row);
+    const out = this.results.get(`${r.id}:${k}:${i}`);
+    if (!out) return null;
+    if (!out.ok) return m('mtext', { class: 'lerr' }, '   ' + spanishError(out.error));
+    const last = row.items[row.items.length - 1];
+    if (last?.k === 'op' && last.v === '=' && out.kind !== 'function')
+      return valueNode(out, { ...this.settings, ...r.fmt, styles: this.styles }, true);
+    return null;
+  }
+
+  // Bloque de solución -> pedido al motor: valores de prueba, restricciones y solucionadores.
+  solveItem(r, ctx) {
+    const strip = items => items.length && items[items.length - 1].k === 'op' && items[items.length - 1].v === '=' ? items.slice(0, -1) : items;
+    const guesses = [], constraints = [], solvers = [];
+    sectionLines(r.f.g).forEach((row, i) => {
+      const it = strip(row.items);
+      const k = it.findIndex(a => a.k === 'op' && a.v === ':=');
+      if (k > 0) guesses.push({ id: `${r.id}:g:${i}`, expr: `${tr(it.slice(0, k), ctx)} = ${tr(it.slice(k + 1), ctx)}` });
+    });
+    for (const row of sectionLines(r.f.c)) {
+      const it = strip(row.items);
+      const k = it.findIndex(a => a.k === 'op' && ['≡', '=', '<', '>', '≤', '≥'].includes(a.v));
+      if (k > 0) constraints.push({ lhs: tr(it.slice(0, k), ctx), rhs: tr(it.slice(k + 1), ctx), op: it[k].v === '≡' ? '=' : it[k].v });
+    }
+    sectionLines(r.f.s).forEach((row, i) => {
+      const it = strip(row.items);
+      const show = it.length !== row.items.length;
+      const k = it.findIndex(a => a.k === 'op' && a.v === ':=');
+      const lhs = k > 0 ? it.slice(0, k) : [];
+      const rhs = k > 0 ? it.slice(k + 1) : it;
+      const p = rhs.findIndex(a => a.k === 'paren');
+      if (p < 1) return;
+      const fn = rhs.slice(0, p).map(a => a.v || '').join('').toLowerCase();
+      const args = splitTop(rhs[p].rows.a.items).filter(x => x.length).map(x => tr(x, ctx));
+      const mat = lhs.length === 1 && lhs[0].k === 'mat' ? lhs[0] : null;
+      const targets = mat ? mat.order.map(n => tr(mat.rows[n].items, ctx)) : lhs.length ? [tr(lhs, ctx)] : [];
+      const opt = fn === 'maximize' || fn === 'minimize';
+      solvers.push({
+        id: `${r.id}:s:${i}`, fn, targets, objective: opt ? args[0] : null, vars: opt ? args.slice(1) : args,
+        system: show && this.settings.unitSystem !== 'none' ? this.settings.unitSystem : null
+      });
+    });
+    return { id: r.id, type: 'solve', guesses, constraints, solvers };
+  }
+
   plotLimits(r) {
     const out = this.results.get(r.id);
     const num = k => {
@@ -743,12 +827,12 @@ export class Sheet {
       d.focus();
       placeCaret(d, point);
       d.addEventListener('input', () => { r.html = d.innerHTML; this.commit(r.id); this.layout(); });
-    } else if (r.type === 'plot') {
+    } else if (OWNER_TYPES.has(r.type)) {
       this.selected.add(r);
       this.refreshSelection();
-      this.renderPlot(r);
+      this.renderRegion(r);
       const fieldEl = point ? document.elementsFromPoint(point.x, point.y).find(e => e.dataset?.field) : null;
-      this.editPlotField(r, fieldEl?.dataset.field || 'ys', point);
+      this.editPlotField(r, fieldEl?.dataset.field || (r.type === 'plot' ? 'ys' : 'g'), point);
     } else {
       this.selected.add(r);
       this.refreshSelection();
@@ -763,7 +847,10 @@ export class Sheet {
     const editor = new MathEditor(this, pseudo);
     this.editing = { region: pseudo, editor, plot: r };
     r.el.classList.add('editing');
-    this.renderPlot(r);
+    // en el bloque de solución se escribe dentro de las líneas de la sección
+    const prog = pseudo.root.items.find(a => a.k === 'prog');
+    if (prog) { const last = prog.rows[prog.order[prog.order.length - 1]]; editor.set(last, last.items.length); }
+    this.renderRegion(r);
     if (point) editor.clickAt(point.x, point.y);
     this.redrawCaret();
   }
@@ -783,9 +870,9 @@ export class Sheet {
     } else if (r.type === 'math') {
       if (!r.root.items.length) { this.removeRegion(r); this.commit(); this.requestCalc(); this.layout(); return; }
       this.renderMath(r);
-    } else if (r.type === 'plot') {
+    } else if (OWNER_TYPES.has(r.type)) {
       this.selected.delete(r);
-      this.renderPlot(r);
+      this.renderRegion(r);
       this.refreshSelection();
     }
     this.commit();
@@ -809,7 +896,7 @@ export class Sheet {
 
   // Llamado por el editor después de cada cambio.
   mathChanged(region) {
-    if (region.owner) this.renderPlot(region.owner);
+    if (region.owner) this.renderRegion(region.owner);
     else this.renderMath(region);
     this.commit(region.owner?.id || region.id);
     this.requestCalc();
@@ -953,7 +1040,7 @@ export class Sheet {
     const seq = ++this.calcSeq || (this.calcSeq = 1);
     this.defined = this.definedNames();
     const ctx = this.calcCtx();
-    const ordered = this.regions.filter(r => r.type === 'math' || r.type === 'plot')
+    const ordered = this.regions.filter(r => r.type === 'math' || OWNER_TYPES.has(r.type))
       .sort((a, b) => (this.sortKey(a) - this.sortKey(b)) || (a.x - b.x));
     const items = [];
     const defs = new Map();
@@ -966,6 +1053,8 @@ export class Sheet {
           if (r.disabled) continue;
           const sys = r.fmt?.unitSystem || this.settings.unitSystem;
           items.push({ id: r.id, type: 'math', expr: t.expr, system: t.show && !r.unit.items.length && sys !== 'none' ? sys : null });
+        } else if (r.type === 'solve' && !r.disabled) {
+          items.push(this.solveItem(r, ctx));
         } else if (!r.disabled) {
           const p = this.plotItem(r, ctx);
           if (p) items.push(p);
@@ -993,10 +1082,11 @@ export class Sheet {
     if (kindsChanged && pass < 1) return this.recalc(pass + 1);
     for (const r of this.regions) {
       if (r.type !== 'math' && r.type !== 'plot') continue;
-      const a = JSON.stringify(prev.get(r.id) ?? null), b = JSON.stringify(this.results.get(r.id) ?? null);
+      const pick = map => r.type === 'solve' ? [...map].filter(([k]) => k.startsWith(r.id + ':')) : map.get(r.id) ?? null;
+      const a = JSON.stringify(pick(prev)), b = JSON.stringify(pick(this.results));
       if (a !== b || r.renderedDefined !== this.definedKey()) {
         r.renderedDefined = this.definedKey();
-        if (this.editing?.plot === r) this.renderPlot(r);
+        if (this.editing?.plot === r) this.renderRegion(r);
         else this.renderRegion(r);
       }
     }
@@ -1278,12 +1368,14 @@ export class Sheet {
     }
     if (!printable) return;
     consume();
-    if (this.editing.plot && k === ',' && ed.row === ed.root && ed.region.field !== 'ys') return;
+    if (this.editing.plot?.type === 'plot' && k === ',' && ed.row === ed.root && ed.region.field !== 'ys') return;
     if (ed.row.parent?.k === 'str' && k !== '"') return ed.insertChar(k);
     switch (k) {
       case ' ': return this.mathSpace(ed);
       case ':': return ed.insertOp(':=');
-      case '=': return this.editing.plot ? null : ed.evaluate();
+      case '=':
+        if (this.editing.plot?.type === 'solve') return ed.region.field === 'c' ? ed.insertOp('≡') : this.lineEvaluate(ed);
+        return this.editing.plot ? null : ed.evaluate();
       case '+': return ed.insertOp('+');
       case '-': return ed.insertOp('−');
       case '*': return ed.insertOp('·');
@@ -1365,7 +1457,21 @@ export class Sheet {
     else this.newPlot(x, y);
   }
 
+  // "=" al final de una línea del bloque de solución: muestra su resultado.
+  lineEvaluate(ed) {
+    const p = ed.ancestor('prog');
+    const line = p ? p.row : ed.root;
+    const last = line.items[line.items.length - 1];
+    if (!(last?.k === 'op' && last.v === '=')) line.items.push({ k: 'op', v: '=', parent: line });
+    ed.set(line, line.items.length);
+    this.mathChanged(ed.region);
+  }
+
   cyclePlotField(dir) {
+    if (this.editing.plot?.type === 'solve') {
+      const cur = this.editing.region.field;
+      return this.editPlotField(this.editing.plot, SOLVE_FIELDS[(SOLVE_FIELDS.indexOf(cur) + dir + 3) % 3]);
+    }
     const order = ['ymax', 'ys', 'ymin', 'xmin', 'x', 'xmax'];
     const cur = this.editing.region.field;
     const next = order[(order.indexOf(cur) + dir + order.length) % order.length];
@@ -1386,6 +1492,7 @@ export class Sheet {
       case 'text': this.finishEditing(); return this.newText(this.crosshair.x, this.crosshair.y);
       case 'math': this.finishEditing(); return this.newMath(this.crosshair.x, this.crosshair.y);
       case 'plot': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y);
+      case 'solve': this.finishEditing(); return this.newSolve(this.crosshair.x, this.crosshair.y);
       case 'op': return ed().insertOp(args[0]);
       case 'wrap': return ed().wrap(args[0]);
       case 'box': return ed().insertBox(args[0]);

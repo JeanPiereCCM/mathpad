@@ -85,6 +85,7 @@ const I = {
   spaceOut: '<svg viewBox="0 0 32 32"><path d="M4 9h24M4 23h24" stroke="#6b7280" stroke-width="1.5"/><path d="M12 11l4 4 4-4M12 21l4-4 4 4" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
   help: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#eef4fc" stroke="#1f5fae" stroke-width="1.5"/><text x="11.5" y="22" font-family="Segoe UI" font-weight="700" font-size="16" fill="#1f5fae">?</text></svg>',
   area: '<svg viewBox="0 0 32 32"><path d="M3 8h26M3 24h26" stroke="#9fb3d1" stroke-width="2"/><rect x="5" y="4" width="12" height="8" rx="4" fill="#f4f7fc" stroke="#2b4a7a"/><path d="M8 7l3 2-3 2" fill="#2b4a7a"/><path d="M7 15h12M7 19h8" stroke="#6b7280" stroke-width="1.5"/></svg>',
+  solve: '<svg viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="24" rx="2" fill="#fff" stroke="#1f5fae" stroke-width="1.4"/><path d="M4 12h24M4 20h24" stroke="#9fb3d1"/><text x="7" y="10.5" font-family="Cambria Math,serif" font-style="italic" font-size="7" fill="#1f2328">x≔1</text><text x="7" y="18.5" font-family="Cambria Math,serif" font-size="7" fill="#1f2328">f(x)=0</text><text x="7" y="26.5" font-family="Cambria Math,serif" font-size="7" fill="#c0392b">find(x)</text></svg>',
   page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
   hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
   find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -119,7 +120,7 @@ const UNITS = {
 const TABS = [
   {
     name: 'Matemáticas', groups: [
-      { label: 'Regiones', items: [B('math', 'Matemáticas', cmd('math'), 'Región matemática'), B('text', 'Texto', cmd('text'), 'Región de texto (Ctrl+T o ")'), B('image', 'Imagen', () => insertImage(), 'Insertar imagen (o pegar con Ctrl+V)'), B('area', 'Área', () => sheet.newArea(), 'Área plegable: agrupa regiones que se pueden ocultar')] },
+      { label: 'Regiones', items: [B('math', 'Matemáticas', cmd('math'), 'Región matemática'), B('text', 'Texto', cmd('text'), 'Región de texto (Ctrl+T o ")'), B('image', 'Imagen', () => insertImage(), 'Insertar imagen (o pegar con Ctrl+V)'), B('area', 'Área', () => sheet.newArea(), 'Área plegable: agrupa regiones que se pueden ocultar'), B('solve', 'Bloque de solución', cmd('solve'), 'Resolver ecuaciones: valores de prueba, restricciones y find / minerr / maximize / minimize')] },
       {
         label: 'Operadores', grid: [
           S('≔', 'Definir  ( : )', cmd('define')), S('=', 'Evaluar  ( = )', cmd('eval')), S('=', 'Igualdad lógica  (Ctrl+=)', cmd('op', '≡')),

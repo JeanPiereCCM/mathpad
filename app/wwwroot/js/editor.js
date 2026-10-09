@@ -77,7 +77,7 @@ export class MathEditor {
 
   insertOp(v) {
     this.leaveSub(v);
-    if (v === ':=') {
+    if (v === ':=' && !this.region.owner) {
       if (this.hasDefine() || this.row === this.region.unit) return;
       this.sel = null;
       this.climbToRoot();
