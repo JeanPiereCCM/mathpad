@@ -93,6 +93,8 @@ const I = {
   polar: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#9aa3ad"/><circle cx="16" cy="16" r="6" fill="none" stroke="#c7ccd3"/><path d="M4 16h24M16 4v24" stroke="#c7ccd3"/><path d="M16 16c4-8 10-6 9 0s-6 9-9 0c-3-8-9-6-8 0s5 8 8 0" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
   plotfmt: '<svg viewBox="0 0 32 32"><path d="M5 4v23h24" fill="none" stroke="#1f2328" stroke-width="1.5"/><path d="M7 22l6-7 5 4 9-11" fill="none" stroke="#1f5fae" stroke-width="1.8" stroke-dasharray="4 2"/><circle cx="13" cy="15" r="2" fill="#c0392b"/><circle cx="18" cy="19" r="2" fill="#c0392b"/></svg>',
   table: '<svg viewBox="0 0 32 32"><rect x="4" y="5" width="24" height="22" rx="1.5" fill="#fff" stroke="#4b5563" stroke-width="1.3"/><rect x="4" y="5" width="24" height="5" fill="#dce8f8"/><path d="M4 10h24M4 15h24M4 21h24M12 5v22M20 5v22" stroke="#9aa3ad"/></svg>',
+  surf: '<svg viewBox="0 0 32 32"><path d="M4 22l9-6 8 3 7-6v9l-7 6-8-3-9 6z" fill="#5ec962" stroke="#21918c"/><path d="M4 22l9-6 8 3 7-6" fill="none" stroke="#3b528b" stroke-width="1.4"/><path d="M13 16v9M21 19v9" stroke="#21918c"/></svg>',
+  contour: '<svg viewBox="0 0 32 32"><rect x="3" y="4" width="26" height="24" fill="#3b528b"/><ellipse cx="16" cy="16" rx="11" ry="9" fill="#21918c"/><ellipse cx="16" cy="16" rx="7" ry="5.5" fill="#5ec962"/><ellipse cx="16" cy="16" rx="3" ry="2.4" fill="#fde725"/></svg>',
   page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
   hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
   find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -239,7 +241,8 @@ const TABS = [
   },
   {
     name: 'Gráficos', groups: [
-      { label: 'Insertar', items: [B('plot', 'Gráfico XY', cmd('plot'), 'Gráfico XY ( @ )'), B('polar', 'Gráfico polar', cmd('polar'), 'r(θ) en coordenadas polares: eje Y = radio, eje X = ángulo')] },
+      { label: 'Insertar', items: [B('plot', 'Gráfico XY', cmd('plot'), 'Gráfico XY ( @ )'), B('polar', 'Gráfico polar', cmd('polar'), 'r(θ) en coordenadas polares: eje Y = radio, eje X = ángulo'),
+        B('surf', 'Superficie 3D', cmd('plot3d', 'surface'), 'z = f(x, y) o una matriz; arrastre para girar'), B('contour', 'Contorno', cmd('plot3d', 'contour'), 'Curvas de nivel de z = f(x, y)')] },
       { label: 'Formato', items: [B('plotfmt', 'Formato del gráfico', () => plotFormat(), 'Escala logarítmica, leyenda, colores, líneas y marcadores (o doble clic en el gráfico)')] },
       { label: 'Cómo se usa', html: '<div style="max-width:420px;line-height:1.35;color:#4b5563;padding-top:4px">Escriba en el eje Y la función (por ejemplo <i>f(x)</i> o <i>sin(x), cos(x)</i>) y en el eje X la variable. Si la variable no está definida, se grafica entre los límites de los extremos del eje X (por defecto −10 a 10). Si es un vector, se grafican los puntos.</div>' }
     ]

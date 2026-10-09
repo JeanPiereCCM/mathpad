@@ -242,7 +242,10 @@ export function valueNode(out, f, showUnit) {
     const str = stringOf(re);
     if (str !== undefined) return m('mrow', { class: 'str' }, m('mtext', null, `"${str}"`));
     if (im) {
-      const n = m('mrow', null, numberNode(re, f), m('mo', null, im < 0 ? '−' : '+'), numberNode(Math.abs(im), f), m('mi', { mathvariant: 'normal' }, f.imag || 'i'));
+      const zero = formatNumber(re, f).mant === '0';
+      const n = zero
+        ? m('mrow', null, numberNode(im, f), m('mi', { mathvariant: 'normal' }, f.imag || 'i'))
+        : m('mrow', null, numberNode(re, f), m('mo', null, im < 0 ? '−' : '+'), numberNode(Math.abs(im), f), m('mi', { mathvariant: 'normal' }, f.imag || 'i'));
       return showUnit ? m('mrow', null, n, unitNode(out.units?.[0], f.styles)) : n;
     }
     return m('mrow', null, numberNode(re, f), showUnit ? spacedUnit(out.units?.[0], f.styles) : null);

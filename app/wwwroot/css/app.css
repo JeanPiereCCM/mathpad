@@ -258,3 +258,15 @@ math.mp .ctl-check mtext { background: none; border: 0; font-size: 14px; }
 math.mp mo.symarrow { color: #1f2328; }
 .smt .kwb { font: 600 11.5px "Segoe UI", sans-serif; }
 .smgrid { grid-auto-columns: max-content; }
+
+/* ---------- gráficos 3D y contorno ---------- */
+.p3wrap { display: flex; flex-direction: column; }
+.p3svg { cursor: grab; }
+.p3svg .p3mesh path { stroke: rgba(0,0,0,.25); stroke-width: .4; }
+.p3svg .p3floor { fill: #f3f5f8; stroke: #c7ccd3; }
+.p3svg .p3lines path { fill: none; stroke: rgba(255,255,255,.75); stroke-width: .8; }
+.p3fields { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding-top: 3px; font: 11.5px "Segoe UI", sans-serif; color: #4b5563; }
+.p3fields .pf { display: inline-flex; align-items: center; gap: 3px; min-width: 14px; }
+.p3lab { color: #6b7280; }
+.p3kind { border: 1px solid #c7ccd3; background: #fff; border-radius: 3px; font: 11px "Segoe UI"; padding: 1px 6px; margin-left: auto; }
+.region.plot3d:not(.editing):not(.sel) .pf.empty, .region.plot3d:not(.editing):not(.sel) .p3kind { visibility: hidden; }

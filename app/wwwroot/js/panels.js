@@ -93,6 +93,7 @@ export function buildTabs(h) {
         {
           label: 'Controles', grid: [
             { t: 'field', html: '<label><input type="checkbox" id="c-auto"> Cálculo automático</label>' },
+            { t: 'field', html: '<label title="√−1 = i; permite resultados complejos como en Mathcad"><input type="checkbox" id="c-complex"> Números complejos</label>' },
             { t: 'smt', label: 'Deshabilitar evaluación', title: 'La región seleccionada no se calcula (se ve atenuada)', action: () => { if (!sheet().toggleDisabled()) h.api.toast('Seleccione una región matemática o un gráfico.'); } }
           ]
         },
@@ -146,6 +147,7 @@ export function bindPanels() {
 
   const calc = patch => sheet().setSettings(patch);
   $('#c-auto').onchange = e => calc({ autoCalc: e.target.checked });
+  $('#c-complex').onchange = e => calc({ complex: e.target.checked });
   $('#c-origin').onchange = e => calc({ origin: +e.target.value });
   $('#c-deg').onchange = e => calc({ degrees: +e.target.value });
   $('#c-units').onchange = e => calc({ unitSystem: e.target.value });
@@ -200,6 +202,7 @@ export function syncPanels() {
   $('#f-imag').value = f.imag || 'i';
   $('#f-scope').textContent = r ? 'Se aplica a: región seleccionada' : 'Se aplica a: toda la hoja';
   $('#c-auto').checked = s.autoCalc;
+  $('#c-complex').checked = !!s.complex;
   $('#c-origin').value = String(s.origin);
   $('#c-deg').value = String(s.degrees);
   $('#c-units').value = s.unitSystem || 'si';

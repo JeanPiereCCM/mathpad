@@ -7,6 +7,7 @@ import { MathEditor } from './editor.js';
 import { drawPlot } from './plot.js';
 import { makeControl, openControl } from './controls.js';
 import { evaluateSymbolic, toCas } from './cas.js';
+import { drawPlot3D } from './plot3d.js';
 import { newTableData, renderTable, readTable, tableItems, tableNames, addColumn, removeColumn } from './tables.js';
 import { spanishError } from './i18n.js';
 import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
@@ -45,7 +46,8 @@ export function mergeSettings(...list) {
 const PLOT_FIELDS = ['ys', 'x', 'xmin', 'xmax', 'ymin', 'ymax'];
 const SOLVE_FIELDS = ['g', 'c', 's'];
 const SOLVE_LABELS = { g: 'Valores de prueba', c: 'Restricciones', s: 'Solucionador' };
-const OWNER_TYPES = new Set(['plot', 'solve']);
+const OWNER_TYPES = new Set(['plot', 'solve', 'plot3d']);
+const P3_FIELDS = ['z', 'x', 'xmin', 'xmax', 'y', 'ymin', 'ymax'];
 
 // Líneas de una sección del bloque de solución (cada sección es un programa sin barra).
 export function sectionLines(row) {
@@ -132,6 +134,7 @@ export class Sheet {
     if (r.type === 'text') return { ...base, w: r.w, html: r.html };
     if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])), ...(r.pf ? { pf: r.pf } : {}) };
     if (r.type === 'solve') return { ...base, f: Object.fromEntries(SOLVE_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
+    if (r.type === 'plot3d') return { ...base, w: r.w, h: r.h, pf3: r.pf3, f: Object.fromEntries(P3_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
     if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
     if (r.type === 'table') return { ...base, cols: r.cols };
@@ -143,6 +146,7 @@ export class Sheet {
     if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); }
     if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
     if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); r.pf = j.pf; }
+    if (r.type === 'plot3d') { r.w = j.w || 340; r.h = j.h || 260; r.pf3 = j.pf3 || { kind: 'surface' }; r.f = Object.fromEntries(P3_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
     if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
     if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
@@ -476,6 +480,44 @@ export class Sheet {
     return true;
   }
 
+  newPlot3D(x, y, kind) {
+    const f = Object.fromEntries(P3_FIELDS.map(k => [k, newRow()]));
+    return this.addRegion({ id: newId(), type: 'plot3d', x, y, w: 340, h: 260, pf3: { kind: kind || 'surface', az: 35, el: 30 }, f });
+  }
+
+  renderPlot3D(r) {
+    const editingField = this.editing?.plot === r ? this.editing.region.field : null;
+    const active = this.selected.has(r) || editingField;
+    const wrap = document.createElement('div');
+    wrap.className = 'p3wrap';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('psvg', 'p3svg');
+    const bar = document.createElement('div');
+    bar.className = 'p3fields';
+    const fld = (k, label) => {
+      const d = document.createElement('span');
+      d.className = 'pf';
+      d.dataset.field = k;
+      if (label) d.append(Object.assign(document.createElement('span'), { className: 'p3lab', textContent: label }));
+      if (r.f[k].items.length || active) d.append(m('math', { class: 'mp' }, renderRow(r.f[k], this.ctx())));
+      return d;
+    };
+    bar.append(fld('z', 'z ='), fld('x', 'x:'), fld('xmin', 'de'), fld('xmax', 'a'), fld('y', 'y:'), fld('ymin', 'de'), fld('ymax', 'a'));
+    const tog = document.createElement('button');
+    tog.className = 'p3kind';
+    tog.textContent = r.pf3?.kind === 'contour' ? 'Contorno ▾' : 'Superficie ▾';
+    tog.title = 'Cambiar entre superficie 3D y contorno';
+    tog.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
+    tog.addEventListener('click', () => { r.pf3 = { ...r.pf3, kind: r.pf3?.kind === 'contour' ? 'surface' : 'contour' }; this.renderRegion(r); this.commit(); });
+    bar.append(tog);
+    wrap.append(svg, bar);
+    const h = document.createElement('div');
+    h.className = 'resize';
+    r.el.replaceChildren(wrap, h);
+    drawPlot3D(svg, r.w, r.h, this.results.get(r.id), r.pf3);
+    if (editingField) this.redrawCaret();
+  }
+
   newSolve(x, y) {
     const f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, newRow([program([newRow()])])]));
     return this.addRegion({ id: newId(), type: 'solve', x, y, f });
@@ -496,6 +538,7 @@ export class Sheet {
     else if (r.type === 'text') this.renderText(r);
     else if (r.type === 'plot') this.renderPlot(r);
     else if (r.type === 'solve') this.renderSolve(r);
+    else if (r.type === 'plot3d') this.renderPlot3D(r);
     else if (r.type === 'image') this.renderImage(r);
     else if (r.type === 'area') this.renderArea(r);
     else if (r.type === 'table') this.renderTableRegion(r);
@@ -931,7 +974,7 @@ export class Sheet {
       this.refreshSelection();
       this.renderRegion(r);
       const fieldEl = point ? document.elementsFromPoint(point.x, point.y).find(e => e.dataset?.field) : null;
-      this.editPlotField(r, fieldEl?.dataset.field || (r.type === 'plot' ? 'ys' : 'g'), point);
+      this.editPlotField(r, fieldEl?.dataset.field || (r.type === 'plot' ? 'ys' : r.type === 'plot3d' ? 'z' : 'g'), point);
     } else {
       this.selected.add(r);
       this.refreshSelection();
@@ -1180,6 +1223,9 @@ export class Sheet {
           items.push({ id: r.id, type: 'math', expr: t.expr, system: t.show && !r.unit.items.length && sys !== 'none' ? sys : null });
         } else if (r.type === 'table') {
           if (!r.disabled) for (const it of tableItems(r, ctx)) { items.push(it); defs.set(it.id, it.expr.split(' = ')[0]); }
+        } else if (r.type === 'plot3d' && !r.disabled) {
+          const t = k => r.f[k].items.length ? tr(r.f[k].items, ctx) : '';
+          if (r.f.z.items.length) items.push({ id: r.id, type: 'plot3d', grid: { z: t('z'), x: t('x'), y: t('y'), xMin: t('xmin') || '-5', xMax: t('xmax') || '5', yMin: t('ymin') || '-5', yMax: t('ymax') || '5', n: r.pf3?.kind === 'contour' ? 60 : 32 } });
         } else if (r.type === 'solve' && !r.disabled) {
           items.push(this.solveItem(r, ctx));
         } else if (!r.disabled) {
@@ -1195,7 +1241,7 @@ export class Sheet {
     this.ui.onCalc?.('busy');
     let outs;
     try {
-      outs = await this.bridge.calc({ settings: { degrees: this.settings.degrees, prelude: ['g = 9.80665m/s^2'], baseDir: this.docDir || null }, items });
+      outs = await this.bridge.calc({ settings: { degrees: this.settings.degrees, complex: !!this.settings.complex, prelude: ['g = 9.80665m/s^2'], baseDir: this.docDir || null }, items });
     } catch (e) {
       this.ui.onCalc?.('error', String(e.message || e));
       return;
@@ -1210,7 +1256,7 @@ export class Sheet {
     this.kinds = kinds;
     if (kindsChanged && pass < 1) return this.recalc(pass + 1);
     for (const r of this.regions) {
-      if (r.type !== 'math' && r.type !== 'plot' && r.type !== 'solve' && r.type !== 'table') continue;
+      if (r.type !== 'math' && r.type !== 'plot' && r.type !== 'solve' && r.type !== 'table' && r.type !== 'plot3d') continue;
       const pick = map => r.type === 'solve' || r.type === 'table' ? [...map].filter(([k]) => k.startsWith(r.id + ':')) : map.get(r.id) ?? null;
       const a = JSON.stringify(pick(prev)), b = JSON.stringify(pick(this.results));
       if (a !== b || r.renderedDefined !== this.definedKey()) {
@@ -1264,6 +1310,21 @@ export class Sheet {
       if (a) { e.preventDefault(); e.stopPropagation(); openControl(this, r, a, ctlEl, window.mathpad); return; }
     }
     const resize = e.target.classList?.contains('resize');
+    // girar la superficie 3D arrastrando
+    if (r?.type === 'plot3d' && e.target.closest?.('.p3svg') && r.pf3?.kind !== 'contour') {
+      e.preventDefault();
+      const start = { x: e.clientX, y: e.clientY, az: r.pf3.az ?? 35, el: r.pf3.el ?? 30 };
+      const svg = r.el.querySelector('.p3svg');
+      const move = ev => {
+        r.pf3.az = start.az + (ev.clientX - start.x) * 0.6;
+        r.pf3.el = Math.max(-10, Math.min(89, start.el + (ev.clientY - start.y) * 0.4));
+        drawPlot3D(svg, r.w, r.h, this.results.get(r.id), r.pf3);
+      };
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); this.commit(); };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+      return;
+    }
     if (resize && r) return this.startResize(e, r, pt);
 
     if (r && this.editing?.region === r && r.type === 'math') {
@@ -1609,6 +1670,10 @@ export class Sheet {
   }
 
   cyclePlotField(dir) {
+    if (this.editing.plot?.type === 'plot3d') {
+      const cur = this.editing.region.field;
+      return this.editPlotField(this.editing.plot, P3_FIELDS[(P3_FIELDS.indexOf(cur) + dir + P3_FIELDS.length) % P3_FIELDS.length]);
+    }
     if (this.editing.plot?.type === 'solve') {
       const cur = this.editing.region.field;
       return this.editPlotField(this.editing.plot, SOLVE_FIELDS[(SOLVE_FIELDS.indexOf(cur) + dir + 3) % 3]);
@@ -1633,6 +1698,7 @@ export class Sheet {
       case 'text': this.finishEditing(); return this.newText(this.crosshair.x, this.crosshair.y);
       case 'math': this.finishEditing(); return this.newMath(this.crosshair.x, this.crosshair.y);
       case 'plot': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y);
+      case 'plot3d': this.finishEditing(); return this.newPlot3D(this.crosshair.x, this.crosshair.y, args[0]);
       case 'polar': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y, true);
       case 'solve': this.finishEditing(); return this.newSolve(this.crosshair.x, this.crosshair.y);
       case 'table': this.finishEditing(); return this.newTable(this.crosshair.x, this.crosshair.y);
