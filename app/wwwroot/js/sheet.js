@@ -6,10 +6,9 @@ import { regionExpr, tr, splitTop } from './translate.js';
 import { MathEditor } from './editor.js';
 import { drawPlot } from './plot.js';
 import { spanishError } from './i18n.js';
+import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
 
-export const PAGE = { w: 794, h: 1123, ml: 57, mr: 57, mt: 57, mb: 57, gap: 28 };
-PAGE.cw = PAGE.w - PAGE.ml - PAGE.mr;
-PAGE.ch = PAGE.h - PAGE.mt - PAGE.mb;
+export const PAGE = { ...pageMetrics(DEFAULT_PAGE), gap: 28 };
 export const GRID = 9.4488;            // 0,25 cm, como Mathcad Prime
 const snap = v => Math.round(v / GRID) * GRID;
 
@@ -18,8 +17,27 @@ const newId = () => 'r' + (idSeq++).toString(36) + Math.random().toString(36).sl
 
 export const DEFAULT_SETTINGS = {
   decimals: 3, expThreshold: 3, trailingZeros: false, zeroThreshold: 15,
-  origin: 0, degrees: 1, autoCalc: true, grid: true, resultUnits: 'si'
+  origin: 0, degrees: 1, autoCalc: true, grid: true, unitSystem: 'si', notation: 'general', imag: 'i',
+  author: '', project: '',
+  page: DEFAULT_PAGE, styles: DEFAULT_STYLES, header: DEFAULT_HEADER, footer: DEFAULT_FOOTER
 };
+
+// Copia profunda de ajustes (los predeterminados del usuario encima de los de fábrica).
+export function mergeSettings(...list) {
+  const out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  for (const s of list) {
+    if (!s) continue;
+    for (const [k, v] of Object.entries(s)) {
+      if (k === 'styles') out.styles = mergeStyles({ ...out.styles, ...v });
+      else if (k === 'page') out.page = { ...out.page, ...v, margins: { ...out.page.margins, ...(v?.margins || {}) } };
+      else if (k === 'header' || k === 'footer') out[k] = { ...out[k], ...v };
+      else out[k] = JSON.parse(JSON.stringify(v));
+    }
+  }
+  if (out.resultUnits === 'input') out.unitSystem = 'none';
+  delete out.resultUnits;
+  return out;
+}
 
 const PLOT_FIELDS = ['ys', 'x', 'xmin', 'xmax', 'ymin', 'ymax'];
 
@@ -50,7 +68,7 @@ export class Sheet {
   newDoc() {
     this.finishEditing();
     this.regions = [];
-    this.settings = { ...DEFAULT_SETTINGS };
+    this.settings = mergeSettings(this.userDefaults);
     this.results = new Map();
     this.kinds = new Map();
     this.selected = new Set();
@@ -60,9 +78,32 @@ export class Sheet {
     this.redoStack = [];
     this.snapshot = this.serialize();
     this.dirty = false;
+    this.applyPage();
     this.layout();
     this.placeCrosshair();
     this.requestCalc();
+    this.ui.onSettings?.(this.settings);
+  }
+
+  // Papel, márgenes y estilos del documento.
+  applyPage() {
+    Object.assign(PAGE, pageMetrics(this.settings.page));
+    setPrintPageSize(PAGE);
+    this.paper.style.width = PAGE.w + 'px';
+    for (const [k, v] of Object.entries({ pw: PAGE.w, ph: PAGE.h, ml: PAGE.ml, mr: PAGE.mr, mt: PAGE.mt, mb: PAGE.mb }))
+      this.paper.style.setProperty('--' + k, v + 'px');
+    this.styles = applyStyles(this.paper, this.settings.styles);
+    this.pageCount = -1;
+    for (const r of this.regions) { this.placeRegion(r); this.renderRegion(r); }
+    this.layout();
+  }
+
+  setSettings(patch, recalc = true) {
+    this.settings = mergeSettings(this.settings, patch);
+    this.applyPage();
+    this.commit();
+    if (recalc) this.recalc();
+    this.ui.onSettings?.(this.settings);
   }
 
   serialize() {
@@ -70,8 +111,12 @@ export class Sheet {
   }
 
   regionToJSON(r) {
-    const base = { id: r.id, type: r.type, x: +r.x.toFixed(2), y: +r.y.toFixed(2), ...(r.area ? { area: r.area } : {}) };
-    if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit), ...(r.style ? { style: r.style } : {}) };
+    const base = {
+      id: r.id, type: r.type, x: +r.x.toFixed(2), y: +r.y.toFixed(2), ...(r.area ? { area: r.area } : {}),
+      ...(r.style && Object.keys(r.style).length ? { style: r.style } : {}),
+      ...(r.fmt && Object.keys(r.fmt).length ? { fmt: r.fmt } : {}), ...(r.disabled ? { disabled: true } : {})
+    };
+    if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit) };
     if (r.type === 'text') return { ...base, w: r.w, html: r.html };
     if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
@@ -80,8 +125,8 @@ export class Sheet {
   }
 
   regionFromJSON(j) {
-    const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0, area: j.area };
-    if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); r.style = j.style; }
+    const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0, area: j.area, style: j.style, fmt: j.fmt, disabled: !!j.disabled };
+    if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); }
     if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
     if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
@@ -96,7 +141,8 @@ export class Sheet {
     this.regions = [];
     this.selected = new Set();
     this.layer.replaceChildren();
-    this.settings = { ...DEFAULT_SETTINGS, ...doc.settings };
+    this.settings = mergeSettings(doc.settings);
+    this.applyPage();
     this.results = new Map();
     this.kinds = new Map();
     for (const j of doc.regions || []) this.addRegion(this.regionFromJSON(j), false);
@@ -177,16 +223,33 @@ export class Sheet {
     let maxY = this.crosshair?.y || 0;
     for (const r of this.regions) if (!this.isHidden(r)) maxY = Math.max(maxY, r.y + (r.el?.offsetHeight || 30));
     const pages = Math.max(1, Math.ceil((maxY + 60) / PAGE.ch));
-    if (this.pageCount !== pages || this.pagesEl.dataset.grid !== String(this.settings.grid)) {
+    const hfKey = JSON.stringify([this.settings.header, this.settings.footer, this.settings.author, this.settings.project, this.ui.title?.()]);
+    if (this.pageCount !== pages || this.pagesEl.dataset.grid !== String(this.settings.grid) || this.pagesEl.dataset.hf !== hfKey) {
       this.pagesEl.replaceChildren();
+      this.pagesEl.dataset.hf = hfKey;
+      const hasFooter = Object.values(this.settings.footer || {}).some(Boolean);
       for (let i = 0; i < pages; i++) {
         const p = document.createElement('div');
         p.className = 'page' + (this.settings.grid ? ' grid' : '');
         p.style.top = i * (PAGE.h + PAGE.gap) + 'px';
-        const n = document.createElement('div');
-        n.className = 'pnum';
-        n.textContent = `${i + 1}`;
-        p.append(n);
+        const fctx = { page: i + 1, pages, file: this.ui.title?.() || '', author: this.settings.author, project: this.settings.project };
+        for (const [cls, hf] of [['hdr', this.settings.header], ['ftr', this.settings.footer]]) {
+          if (!hf || !Object.values(hf).some(Boolean)) continue;
+          const d = document.createElement('div');
+          d.className = 'hf ' + cls;
+          for (const k of ['l', 'c', 'r']) {
+            const sp = document.createElement('span');
+            sp.textContent = fillFields(hf[k], fctx);
+            d.append(sp);
+          }
+          p.append(d);
+        }
+        if (!hasFooter) {
+          const n = document.createElement('div');
+          n.className = 'pnum';
+          n.textContent = `${i + 1}`;
+          p.append(n);
+        }
         this.pagesEl.append(p);
       }
       this.pageCount = pages;
@@ -364,7 +427,7 @@ export class Sheet {
     else if (r.type === 'area') this.renderArea(r);
   }
 
-  ctx(extra) { return { defined: this.defined || new Set(), ...extra }; }
+  ctx(extra) { return { defined: this.defined || new Set(), styles: this.styles, ...extra }; }
 
   renderMath(r) {
     const editing = this.editing?.region === r;
@@ -376,10 +439,10 @@ export class Sheet {
     r.unit.el = null;
     if (isEval) {
       const hasUnit = r.unit.items.length > 0;
-      if (out?.ok && out.kind !== 'function') math.append(valueNode(out, this.settings, !hasUnit));
+      if (out?.ok && out.kind !== 'function' && !r.disabled) math.append(valueNode(out, { ...this.settings, ...r.fmt, styles: this.styles }, !hasUnit));
       else if (out && !out.ok) math.append(m('mi', { class: 'ph', mathvariant: 'normal' }, '?'));
       if (hasUnit || editing) {
-        const u = renderRow(r.unit, { units: true });
+        const u = renderRow(r.unit, { units: true, styles: this.styles });
         u.classList.add('unitrow', 'gap');
         if (!hasUnit) u.classList.add('empty');
         math.append(u);
@@ -387,7 +450,8 @@ export class Sheet {
     }
     const err = out && !out.ok;
     r.el.classList.toggle('err', !!err);
-    r.el.style.background = r.style?.bg || '';
+    this.applyRegionStyle(r);
+    r.el.classList.toggle('disabled', !!r.disabled);
     let msg = r.el.querySelector('.errmsg');
     const wrap = document.createElement('div');
     wrap.className = 'mwrap';
@@ -403,6 +467,7 @@ export class Sheet {
   }
 
   renderText(r) {
+    this.applyRegionStyle(r);
     if (this.editing?.region === r) return;
     const d = document.createElement('div');
     d.className = 'tx';
@@ -411,6 +476,187 @@ export class Sheet {
     d.style.maxWidth = (PAGE.cw - r.x) + 'px';
     r.el.replaceChildren(d);
   }
+
+  // Formato propio de una región: resaltado, fuente, tamaño y color.
+  applyRegionStyle(r) {
+    const st = r.style || {};
+    const el = r.el;
+    el.style.background = st.bg || '';
+    for (const k of ['variable', 'unit', 'constant', 'function', 'number']) {
+      if (st.font) el.style.setProperty(`--${k}-font`, `"${st.font}", "Cambria Math", serif`); else el.style.removeProperty(`--${k}-font`);
+      if (st.color && k !== 'unit') el.style.setProperty(`--${k}-color`, st.color); else el.style.removeProperty(`--${k}-color`);
+    }
+    if (st.size) el.style.setProperty('--m-size', st.size + 'px'); else el.style.removeProperty('--m-size');
+    if (st.bold) el.style.setProperty('--variable-weight', 'bold'); else el.style.removeProperty('--variable-weight');
+  }
+
+  // Regiones sobre las que actúan los botones de formato: la que se edita o las seleccionadas.
+  targets(type) {
+    const list = this.editing ? [this.editing.plot || this.editing.region] : [...this.selected];
+    return list.filter(r => r && !r.owner && (!type || r.type === type));
+  }
+
+  setRegionStyle(patch, type) {
+    const list = this.targets(type);
+    for (const r of list) {
+      r.style = { ...(r.style || {}), ...patch };
+      for (const [k, v] of Object.entries(r.style)) if (v === null || v === '' || v === false) delete r.style[k];
+      this.renderRegion(r);
+    }
+    if (list.length) { this.commit(); this.redrawCaret(); this.layout(); }
+    return list.length;
+  }
+
+  setRegionFormat(patch) {
+    const list = this.targets('math');
+    for (const r of list) {
+      r.fmt = { ...(r.fmt || {}), ...patch };
+      for (const [k, v] of Object.entries(r.fmt)) if (v === null) delete r.fmt[k];
+      this.renderRegion(r);
+    }
+    if (list.length) { this.commit(); this.recalc(); }
+    return list.length;
+  }
+
+  toggleDisabled() {
+    const list = this.targets('math').concat(this.targets('plot'));
+    if (!list.length) return 0;
+    const on = !list.every(r => r.disabled);
+    for (const r of list) r.disabled = on;
+    this.commit();
+    this.recalc();
+    return list.length;
+  }
+
+  // Alinear y separar regiones (como en Mathcad).
+  alignSelected(dir) {
+    const list = [...this.selected];
+    if (list.length < 2) return false;
+    if (dir === 'left') { const x = Math.min(...list.map(r => r.x)); list.forEach(r => r.x = x); }
+    else { const y = Math.min(...list.map(r => r.y)); list.forEach(r => r.y = y); }
+    list.forEach(r => this.placeRegion(r));
+    this.commit();
+    this.requestCalc();
+    return true;
+  }
+
+  separateRegions() {
+    const list = this.regions.filter(r => r.type !== 'area' && !this.isHidden(r)).sort((a, b) => a.y - b.y || a.x - b.x);
+    let moved = false;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      const aw = a.el.offsetWidth, ah = a.el.offsetHeight;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        const overlapX = b.x < a.x + aw && b.x + b.el.offsetWidth > a.x;
+        if (overlapX && b.y < a.y + ah && b.y >= a.y) {
+          b.y = snap(a.y + ah + GRID / 2);
+          this.placeRegion(b);
+          moved = true;
+        }
+      }
+      list.sort((p, q) => p.y - q.y || p.x - q.x);
+    }
+    if (moved) { this.commit(); this.requestCalc(); this.layout(); }
+    return moved;
+  }
+
+  // Salto de página: lo que está debajo de la cruz pasa a la página siguiente.
+  pageBreak() {
+    const y0 = this.crosshair.y;
+    const next = (Math.floor(y0 / PAGE.ch) + 1) * PAGE.ch;
+    const dy = next - y0;
+    for (const r of this.regions) if (r.y >= y0) { r.y += dy; this.placeRegion(r); }
+    this.crosshair.y = next;
+    this.placeCrosshair();
+    this.commit();
+    this.requestCalc();
+    this.layout();
+  }
+
+  // ---------- buscar y reemplazar ----------
+  // Busca en nombres de las regiones matemáticas y en el texto de las regiones de texto.
+  find(query, opts = {}) {
+    if (!query) return [];
+    const q = opts.matchCase ? query : query.toLowerCase();
+    const norm = s => opts.matchCase ? s : s.toLowerCase();
+    const hits = [];
+    for (const r of this.regions.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
+      if (r.type === 'math') {
+        const text = this.atomsToText(r.root.items).replace(/_/g, '');
+        const names = text.match(/[\p{L}][\p{L}\d′º]*/gu) || [];
+        if (opts.whole ? names.some(n => norm(n) === q) : norm(text).includes(q)) hits.push(r);
+      } else if (r.type === 'text') {
+        const d = document.createElement('div');
+        d.innerHTML = r.html;
+        if (norm(d.textContent).includes(q)) hits.push(r);
+      }
+    }
+    return hits;
+  }
+
+  // Reemplaza en textos y renombra variables (nombre completo, con o sin subíndice: "A_s" o "As").
+  replaceAll(query, repl, opts = {}) {
+    let n = 0;
+    const flags = opts.matchCase ? 'g' : 'gi';
+    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const r of this.regions) {
+      if (r.type === 'text') {
+        const d = document.createElement('div');
+        d.innerHTML = r.html;
+        const walker = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+        let changed = false;
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+          const nv = t.nodeValue.replace(new RegExp(esc, flags), () => { n++; changed = true; return repl; });
+          t.nodeValue = nv;
+        }
+        if (changed) { r.html = d.innerHTML; this.renderText(r); }
+      } else if (r.type === 'math') {
+        if (this.renameInRow(r.root, query, repl, opts)) { n++; this.renderMath(r); }
+      }
+    }
+    if (n) { this.commit(); this.recalc(); }
+    return n;
+  }
+
+  renameInRow(row, from, to, opts) {
+    let changed = false;
+    const [fromBase, fromSub] = from.split('_');
+    const [toBase, toSub] = to.split('_');
+    const eq = (a, b) => opts.matchCase ? a === b : a.toLowerCase() === b.toLowerCase();
+    const it = row.items;
+    let i = 0;
+    while (i < it.length) {
+      if (it[i].k === 'ch') {
+        let j = i;
+        while (j < it.length && it[j].k === 'ch') j++;
+        for (const t of tokenizeChars(it.slice(i, j)).reverse()) {
+          if (t.type !== 'id') continue;
+          const s = i + t.s, e = i + t.e;
+          const name = it.slice(s, e).map(a => a.v).join('');
+          const sub = e === j && it[j]?.k === 'sub' ? it[j] : null;
+          const subName = sub ? sub.rows.s.items.map(a => a.v || '').join('') : '';
+          if (eq(name, fromBase) && (fromSub === undefined ? true : eq(subName, fromSub))) {
+            it.splice(s, e - s, ...[...toBase].map(c => { const a = { k: 'ch', v: c, parent: row }; return a; }));
+            if (sub && toSub !== undefined) sub.rows.s.items = [...toSub].map(c => ({ k: 'ch', v: c, parent: sub.rows.s }));
+            else if (!sub && toSub) {
+              const b = box('sub', { s: [...toSub].map(c => ({ k: 'ch', v: c, parent: null })) });
+              b.parent = row;
+              it.splice(s + toBase.length, 0, b);
+            } else if (sub && toSub === undefined && fromSub !== undefined) it.splice(s + toBase.length, 1);
+            changed = true;
+          }
+        }
+        i = j;
+        while (i < it.length && it[i].k === 'ch') i++;
+        continue;
+      }
+      if (it[i].rows) for (const n of it[i].order) if (this.renameInRow(it[i].rows[n], from, to, opts)) changed = true;
+      i++;
+    }
+    return changed;
+  }
+
 
   renderImage(r) {
     const img = document.createElement('img');
@@ -717,8 +963,10 @@ export class Sheet {
           const t = regionExpr(r, ctx);
           if (!t) continue;
           if (t.define) defs.set(r.id, t.name.split('(')[0].trim());
-          items.push({ id: r.id, type: 'math', expr: t.expr, si: t.show && !r.unit.items.length && this.settings.resultUnits === 'si' });
-        } else {
+          if (r.disabled) continue;
+          const sys = r.fmt?.unitSystem || this.settings.unitSystem;
+          items.push({ id: r.id, type: 'math', expr: t.expr, system: t.show && !r.unit.items.length && sys !== 'none' ? sys : null });
+        } else if (!r.disabled) {
           const p = this.plotItem(r, ctx);
           if (p) items.push(p);
         }
@@ -1031,6 +1279,7 @@ export class Sheet {
     if (!printable) return;
     consume();
     if (this.editing.plot && k === ',' && ed.row === ed.root && ed.region.field !== 'ys') return;
+    if (ed.row.parent?.k === 'str' && k !== '"') return ed.insertChar(k);
     switch (k) {
       case ' ': return this.mathSpace(ed);
       case ':': return ed.insertOp(':=');
@@ -1058,7 +1307,9 @@ export class Sheet {
       case '?': return ed.insertBox('der');
       case '$': return ed.insertBox('sum');
       case '#': return ed.insertBox('prod');
-      case '"': return this.convertTo('text');
+      case '"':
+        if (ed.row.parent?.k === 'str') { const c = ed.row.parent; ed.set(c.parent, c.parent.items.indexOf(c) + 1); return this.redrawCaret(); }
+        return ed.root.items.length ? ed.insertString() : this.convertTo('text');
       case '@': return this.convertTo('plot');
     }
     if (k === '`' || k === '´' || k === '¨') return;
@@ -1146,6 +1397,8 @@ export class Sheet {
       case 'matrixOp': return this.editing?.editor?.matrixOp(args[0]);
       case 'program': return ed().insertProgram();
       case 'keyword': return ed().insertKeyword(args[0]);
+      case 'loop': return ed().insertLoop(args[0]);
+      case 'string': return ed().insertString();
       case 'line': return this.editing?.editor?.addProgramLine();
       case 'func': {
         const e = ed();

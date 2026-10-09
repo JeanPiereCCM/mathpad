@@ -202,13 +202,33 @@ export class MathEditor {
     const p = this.ancestor('prog');
     if (!p) { this.insertProgram(); }
     this.sel = null;
-    if (w === 'otherwise' || w === 'if') {
-      insertAt(this.row, this.pos, [op(w)]);
-      this.pos++;
-    } else if (w === 'return') {
+    if (w === 'return') {
       insertAt(this.row, 0, [op('return')]);
       this.pos++;
+    } else {
+      insertAt(this.row, this.pos, [op(w)]);
+      this.pos++;
     }
+    this.changed();
+  }
+
+  // for / while: encabezado + cuerpo (un programa propio)
+  insertLoop(kind) {
+    if (!this.ancestor('prog')) this.insertProgram();
+    this.sel = null;
+    const a = box(kind);
+    insertAt(a.rows.b, 0, [program([newRow()])]);
+    insertAt(this.row, this.pos, [a]);
+    this.set(a.rows[a.order[0]], 0);
+    this.changed();
+  }
+
+  insertString() {
+    this.leaveSub();
+    this.deleteSelection();
+    const a = box('str');
+    insertAt(this.row, this.pos, [a]);
+    this.set(a.rows.s, 0);
     this.changed();
   }
 

@@ -45,7 +45,7 @@ sealed class MainForm : Form
         {
             if (SelfTest is not null) { await RunSelfTest(); return; }
             if (!string.IsNullOrEmpty(_startFile) && File.Exists(_startFile))
-                Post("openFile", ReadDocument(_startFile));
+{ AddRecent(_startFile); Post("openFile", ReadDocument(_startFile)); }
         };
         core.Navigate("https://app.mathpad/index.html");
     }
@@ -123,6 +123,9 @@ sealed class MainForm : Form
                 "save" => Save(data),
                 "export" => Export(data),
                 "saveBinary" => SaveBinary(data),
+                "fonts" => Fonts(),
+                "recent" => Recent(),
+                "openPath" => OpenPath(data),
                 "listTemplates" => ListTemplates(),
                 "saveTemplate" => SaveTemplate(data),
                 "deleteTemplate" => DeleteTemplate(data),
@@ -164,6 +167,7 @@ sealed class MainForm : Form
             Filter = "Hojas (*.mpad;*.mcdx;*.cpd)|*.mpad;*.mcdx;*.cpd|Hojas MathPad (*.mpad)|*.mpad|Mathcad Prime (*.mcdx)|*.mcdx|Calcpad (*.cpd)|*.cpd|Todos los archivos|*.*"
         };
         if (d.ShowDialog(this) != DialogResult.OK) return null;
+        AddRecent(d.FileName);
         return ReadDocument(d.FileName).ToJsonString();
     }
 
@@ -182,6 +186,7 @@ sealed class MainForm : Form
             path = d.FileName;
         }
         File.WriteAllText(path, (string)data["content"], new UTF8Encoding(false));
+        AddRecent(path);
         return new JsonObject { ["path"] = path, ["name"] = Path.GetFileName(path) }.ToJsonString();
     }
 
@@ -197,6 +202,45 @@ sealed class MainForm : Form
         if (d.ShowDialog(this) != DialogResult.OK) return null;
         File.WriteAllText(d.FileName, (string)data["content"], new UTF8Encoding(false));
         return JsonValue.Create(d.FileName).ToJsonString();
+    }
+
+    static string Fonts()
+    {
+        using var fc = new System.Drawing.Text.InstalledFontCollection();
+        var arr = new JsonArray();
+        foreach (var f in fc.Families) arr.Add(f.Name);
+        return arr.ToJsonString();
+    }
+
+    // Archivos recientes (los 10 últimos), en %LOCALAPPDATA%/MathPad/recientes.txt
+    static string RecentFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MathPad", "recientes.txt");
+
+    static List<string> RecentList() =>
+        File.Exists(RecentFile) ? File.ReadAllLines(RecentFile).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList() : [];
+
+    static void AddRecent(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        var list = RecentList();
+        list.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(RecentFile)!);
+        File.WriteAllLines(RecentFile, list.Take(10));
+    }
+
+    static string Recent()
+    {
+        var arr = new JsonArray();
+        foreach (var p in RecentList()) arr.Add(p);
+        return arr.ToJsonString();
+    }
+
+    static string OpenPath(JsonNode data)
+    {
+        var path = (string)data;
+        if (!File.Exists(path)) throw new FileNotFoundException("El archivo ya no existe: " + path);
+        AddRecent(path);
+        return ReadDocument(path).ToJsonString();
     }
 
     string SaveBinary(JsonNode data)
@@ -256,8 +300,8 @@ sealed class MainForm : Form
         s.ShouldPrintBackgrounds = true;
         s.ShouldPrintHeaderAndFooter = false;
         s.MarginTop = s.MarginBottom = s.MarginLeft = s.MarginRight = 0;
-        s.PageWidth = 8.27;
-        s.PageHeight = 11.69;
+        s.PageWidth = (double?)data?["widthIn"] ?? 8.27;
+        s.PageHeight = (double?)data?["heightIn"] ?? 11.69;
         var ok = await _web.CoreWebView2.PrintToPdfAsync(d.FileName, s);
         if (!ok) throw new IOException("No se pudo crear el PDF.");
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(d.FileName) { UseShellExecute = true });

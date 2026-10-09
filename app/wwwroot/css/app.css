@@ -64,8 +64,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---------- hoja ---------- */
 #scroller { flex: 1; overflow: auto; position: relative; padding: 18px 0 40px; }
 #paper { position: relative; width: 794px; margin: 0 auto; }
-.page { position: absolute; left: 0; width: 794px; height: 1123px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.04); }
-.page::before { content: ""; position: absolute; left: 57px; top: 57px; right: 57px; bottom: 57px; border: 1px dashed #e3e7ee; pointer-events: none; }
+.page { position: absolute; left: 0; width: var(--pw, 794px); height: var(--ph, 1123px); background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.04); }
+.page::before { content: ""; position: absolute; left: var(--ml, 57px); top: var(--mt, 57px); right: var(--mr, 57px); bottom: var(--mb, 57px); border: 1px dashed #e3e7ee; pointer-events: none; }
 .page.grid::before { background-image:
   linear-gradient(to right, rgba(120,150,200,.13) 1px, transparent 1px),
   linear-gradient(to bottom, rgba(120,150,200,.13) 1px, transparent 1px);
@@ -86,9 +86,13 @@ body.dragging, body.dragging * { cursor: move !important; }
 .region.math { cursor: default; }
 .mwrap { display: inline-block; }
 
-math.mp { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif; font-size: 15px; color: #000; }
-math.mp .unit, math.mp .tok.unit mi, math.mp .unitrow mi { color: var(--unit); }
-math.mp .tok.const mi { color: var(--const); font-weight: bold; }
+math.mp { font-family: var(--m-font, "Cambria Math"), "Cambria Math", "STIX Two Math", serif; font-size: var(--m-size, 15px); color: #000; }
+math.mp .tok.var mi { color: var(--variable-color); font-weight: var(--variable-weight); font-family: var(--variable-font); }
+math.mp .unit, math.mp .tok.unit mi, math.mp .unitrow mi, math.mp mi.unit, math.mp mn.unit { color: var(--unit-color, #00008b); font-weight: var(--unit-weight); font-family: var(--unit-font); }
+math.mp .tok.const mi { color: var(--constant-color, #556b2f); font-weight: var(--constant-weight, bold); font-family: var(--constant-font); }
+math.mp .tok.fn mi { color: var(--function-color); font-weight: var(--function-weight); font-family: var(--function-font); }
+math.mp mn, math.mp .tok.num mn { color: var(--number-color); font-weight: var(--number-weight); font-family: var(--number-font); }
+math.mp mn.unit { color: var(--unit-color, #00008b); }
 math.mp .gap { padding-left: .18em; }
 math.mp mo.booleq { font-weight: bold; }
 math.mp mo.kw { font-family: "Segoe UI", sans-serif; font-weight: 600; font-size: .9em; }
@@ -111,9 +115,12 @@ math.mp .index mi, math.mp .index mn { color: #000; }
 .uline.selected { height: 3px; background: rgba(30,100,200,.55); }
 
 .region.text { white-space: normal; }
-.tx { font: 14.6667px Calibri, Carlito, "Segoe UI", sans-serif; min-width: 24px; min-height: 18px; outline: none; white-space: pre-wrap; line-height: 1.3; }
-.tx h1 { font-size: 21px; font-weight: normal; color: #2e3192; margin: 0; }
-.tx h2 { font-size: 17.5px; font-weight: normal; color: #2e3192; margin: 0; }
+.tx { font-family: var(--tx-font, Calibri), Carlito, "Segoe UI", sans-serif; font-size: var(--tx-size, 14.67px); color: var(--tx-color, #000);
+  min-width: 24px; min-height: 18px; outline: none; white-space: pre-wrap; line-height: 1.3; }
+.tx h1 { font-family: var(--h1-font); font-size: var(--h1-size); color: var(--h1-color); font-weight: var(--h1-weight); margin: 0; }
+.tx h2 { font-family: var(--h2-font); font-size: var(--h2-size); color: var(--h2-color); font-weight: var(--h2-weight); margin: 0; }
+.tx h3 { font-family: var(--h3-font); font-size: var(--h3-size); color: var(--h3-color); font-weight: var(--h3-weight); margin: 0; }
+.tx ul, .tx ol { margin: 0; padding-left: 22px; }
 .tx p { margin: 0; }
 .region.text.editing { background: #fff; border-color: #a9c3ea; }
 
@@ -193,3 +200,22 @@ math.mp .index mi, math.mp .index mn { color: #000; }
 @media print { .region.area { display: none !important; } }
 .region.area.open::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-top: 1px solid #9fb3d1; }
 .region.area .resize.areah { display: block; left: 50%; right: auto; bottom: -5px; cursor: ns-resize; }
+
+/* ---------- encabezado, pie, regiones deshabilitadas ---------- */
+.hf { position: absolute; left: var(--ml, 57px); right: var(--mr, 57px); display: grid; grid-template-columns: 1fr 1fr 1fr;
+  font: 11px "Segoe UI", sans-serif; color: #4b5563; pointer-events: none; }
+.hf span:nth-child(2) { text-align: center; }
+.hf span:nth-child(3) { text-align: right; }
+.hf.hdr { top: calc(var(--mt, 57px) / 2 - 7px); }
+.hf.ftr { bottom: calc(var(--mb, 57px) / 2 - 7px); }
+.region.disabled { opacity: .5; }
+.region.disabled::after { content: "⊘"; position: absolute; right: -14px; top: 0; font: 12px "Segoe UI"; color: #8a6d00; }
+@media print { .region.disabled::after { display: none; } }
+.swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid #9aa3ad; vertical-align: middle; }
+#filemenu .recent { border-top: 1px solid #e5e8ec; margin-top: 5px; padding-top: 4px; }
+#filemenu .rtitle { padding: 4px 16px; color: var(--muted); font-size: 11.5px; }
+#filemenu .recent button { padding: 5px 16px 5px 44px; }
+.dlg select { height: 24px; border: 1px solid #c7ccd3; border-radius: 3px; font: inherit; background: #fff; }
+.dlg code { font: 12px Consolas, monospace; background: #f3f4f6; padding: 0 3px; border-radius: 2px; }
+math.mp mtable.loop mtd { padding: .05em 0; text-align: left; }
+math.mp mtable.loop mtd.loopbody { padding-left: 1em; }

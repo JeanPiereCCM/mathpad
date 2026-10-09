@@ -1,6 +1,7 @@
 // Interfaz: cinta de opciones, menú Archivo, diálogos, barra de estado y puente con el motor.
-import { Sheet } from './sheet.js';
+import { Sheet, PAGE } from './sheet.js';
 import { importMcdx } from './mcdx.js';
+import { buildTabs, bindPanels, syncPanels, optionsDialog, findDialog, propertiesDialog, loadUserDefaults } from './panels.js';
 
 // ---------- puente con el programa (WebView2) o con el servidor de desarrollo ----------
 const host = window.chrome?.webview;
@@ -47,8 +48,9 @@ const ui = {
       none: 'Haga clic en la hoja y escriba para crear una región matemática · " para texto'
     };
     $('#st-hint').textContent = hints[k] || '';
+    syncPanels();
   },
-  onSettings: s => syncSettings(s),
+  onSettings: () => syncPanels(),
   matrixDialog: () => matrixDialog(),
   title: () => doc.name.replace(/\.(mpad|mcdx)$/i, '')
 };
@@ -83,6 +85,11 @@ const I = {
   spaceOut: '<svg viewBox="0 0 32 32"><path d="M4 9h24M4 23h24" stroke="#6b7280" stroke-width="1.5"/><path d="M12 11l4 4 4-4M12 21l4-4 4 4" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
   help: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#eef4fc" stroke="#1f5fae" stroke-width="1.5"/><text x="11.5" y="22" font-family="Segoe UI" font-weight="700" font-size="16" fill="#1f5fae">?</text></svg>',
   area: '<svg viewBox="0 0 32 32"><path d="M3 8h26M3 24h26" stroke="#9fb3d1" stroke-width="2"/><rect x="5" y="4" width="12" height="8" rx="4" fill="#f4f7fc" stroke="#2b4a7a"/><path d="M8 7l3 2-3 2" fill="#2b4a7a"/><path d="M7 15h12M7 19h8" stroke="#6b7280" stroke-width="1.5"/></svg>',
+  page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
+  hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
+  find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
+  props: '<svg viewBox="0 0 32 32"><rect x="5" y="4" width="22" height="24" rx="2" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><circle cx="12" cy="12" r="3" fill="#1f5fae"/><path d="M17 11h7M17 14h5M9 20h14M9 24h10" stroke="#9aa3ad" stroke-width="1.4"/></svg>',
+  gear: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5" fill="none" stroke="#4b5563" stroke-width="1.3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3" stroke="#4b5563" stroke-width="1.3"/></svg>',
   kbd: '<svg viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="15" rx="2" fill="#fff" stroke="#4b5563"/><path d="M7 14h2M11 14h2M15 14h2M19 14h2M23 14h2M9 19h14" stroke="#4b5563" stroke-width="1.6"/></svg>',
   save: '<svg viewBox="0 0 16 16"><path d="M2 2h10l2 2v10H2z" fill="#eef4fc" stroke="#1f5fae"/><path d="M4.5 2v4h6V2M4.5 14V9h7v5" fill="none" stroke="#1f5fae"/></svg>',
   undo: '<svg viewBox="0 0 16 16"><path d="M5 4L2 7l3 3" fill="none" stroke="#1f2328" stroke-width="1.4"/><path d="M2.5 7H10a4 4 0 010 8H7" fill="none" stroke="#1f2328" stroke-width="1.4"/></svg>',
@@ -141,7 +148,10 @@ const TABS = [
       },
       {
         label: 'Programación', items: [B('prog', 'Programa', cmd('program'), 'Insertar programa (Ctrl+Shift+P)')], grid: [
-          S('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), S('if', 'Condición: valor if condición', cmd('keyword', 'if')), S('otherwise', 'En otro caso', cmd('keyword', 'otherwise'))
+          S('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), S('if', 'Condición: valor if condición', cmd('keyword', 'if')), S('otherwise', 'En otro caso', cmd('keyword', 'otherwise')),
+          S('for', 'Bucle: for i ∈ 1..n', cmd('loop', 'for')), S('while', 'Bucle: while condición', cmd('loop', 'while')), S('←', 'Definición local  ( { )', cmd('op', '←')),
+          S('break', 'Salir del bucle (break if condición)', cmd('keyword', 'break')), S('continue', 'Siguiente vuelta del bucle', cmd('keyword', 'continue')), S('return', 'Devolver un valor y terminar', cmd('keyword', 'return')),
+          S('"a"', 'Texto entre comillas (en una región matemática: ")', cmd('string'))
         ]
       }
     ]
@@ -193,50 +203,7 @@ const TABS = [
       { label: 'Cómo se usa', html: '<div style="max-width:420px;line-height:1.35;color:#4b5563;padding-top:4px">Escriba en el eje Y la función (por ejemplo <i>f(x)</i> o <i>sin(x), cos(x)</i>) y en el eje X la variable. Si la variable no está definida, se grafica entre los límites de los extremos del eje X (por defecto −10 a 10). Si es un vector, se grafican los puntos.</div>' }
     ]
   },
-  {
-    name: 'Formato', groups: [
-      {
-        label: 'Resultados', grid: [
-          { t: 'field', html: 'Decimales <input type="number" id="f-dec" min="0" max="15">' },
-          { t: 'field', html: 'Exponencial desde 10^ <input type="number" id="f-exp" min="1" max="15">' },
-          { t: 'field', html: '<label><input type="checkbox" id="f-zeros"> Mostrar ceros finales</label>' }
-        ]
-      },
-      {
-        label: 'Texto', grid: [
-          { t: 'sm', label: '<b style="font-family:Segoe UI">N</b>', title: 'Negrita (Ctrl+B)', action: () => exec('bold') },
-          { t: 'sm', label: '<i style="font-family:Segoe UI">K</i>', title: 'Cursiva (Ctrl+I)', action: () => exec('italic') },
-          { t: 'sm', label: '<u style="font-family:Segoe UI">S</u>', title: 'Subrayado (Ctrl+U)', action: () => exec('underline') },
-          { t: 'smt', label: 'Título 1', action: () => exec('formatBlock', 'h1') },
-          { t: 'smt', label: 'Título 2', action: () => exec('formatBlock', 'h2') },
-          { t: 'smt', label: 'Normal', action: () => exec('formatBlock', 'div') },
-          { t: 'sm', label: 'x²', title: 'Superíndice', action: () => exec('superscript') },
-          { t: 'sm', label: 'x₂', title: 'Subíndice', action: () => exec('subscript') },
-          { t: 'field', html: '<input type="color" id="f-color" value="#000000" title="Color del texto" style="width:30px;height:20px;border:0;padding:0;background:none">' }
-        ]
-      }
-    ]
-  },
-  {
-    name: 'Cálculo', groups: [
-      { label: 'Cálculo', items: [B('calc', 'Calcular ahora', () => sheet.recalc(), 'Recalcular toda la hoja (F9)')] },
-      {
-        label: 'Opciones', grid: [
-          { t: 'field', html: '<label><input type="checkbox" id="c-auto"> Cálculo automático</label>' },
-          { t: 'field', html: 'ORIGIN (primer índice) <select id="c-origin"><option value="0">0</option><option value="1">1</option></select>' },
-          { t: 'field', html: 'Ángulos <select id="c-deg"><option value="1">Radianes</option><option value="0">Grados</option></select>' },
-          { t: 'field', html: 'Unidades del resultado <select id="c-units"><option value="si">SI (como Mathcad)</option><option value="input">Las de los datos (como Calcpad)</option></select>' }
-        ]
-      }
-    ]
-  },
-  {
-    name: 'Documento', groups: [
-      { label: 'Vista', items: [B('grid', 'Cuadrícula', () => { sheet.settings.grid = !sheet.settings.grid; sheet.layout(); syncSettings(sheet.settings); }, 'Mostrar u ocultar la cuadrícula')] },
-      { label: 'Espacio', items: [B('spaceIn', 'Insertar espacio', () => sheet.shiftBelow(18.9), 'Baja todo lo que está debajo de la cruz roja (Ctrl+Enter)'), B('spaceOut', 'Quitar espacio', () => sheet.shiftBelow(-18.9), 'Sube lo que está debajo de la cruz roja (Ctrl+Retroceso)')] },
-      { label: 'Salida', items: [B('pdf', 'Exportar PDF', () => exportPdf()), B('print', 'Imprimir', () => printDoc()), B('export', 'Exportar a Calcpad', () => exportCpd(), 'Guardar la hoja como archivo .cpd de Calcpad')] }
-    ]
-  },
+  ...buildTabs({ B, S, sheet, get api() { return window.mathpad; }, exec, exportPdf, printDoc, exportCpd, exportMcdx: () => exportMcdxFile() }),
   {
     name: 'Ayuda', groups: [
       { label: 'Ayuda', items: [B('kbd', 'Atajos de teclado', () => helpDialog(), 'F1'), B('help', 'Acerca de', () => aboutDialog())] }
@@ -308,35 +275,6 @@ function exec(command, value) {
   sheet.commit(r.id);
 }
 
-function syncSettings(s) {
-  $('#f-dec').value = s.decimals;
-  $('#f-exp').value = s.expThreshold;
-  $('#f-zeros').checked = s.trailingZeros;
-  $('#c-auto').checked = s.autoCalc;
-  $('#c-origin').value = String(s.origin);
-  $('#c-deg').value = String(s.degrees);
-  $('#c-units').value = s.resultUnits || 'si';
-}
-
-function bindSettings() {
-  const set = (k, v) => {
-    sheet.settings[k] = v;
-    sheet.commit();
-    for (const r of sheet.regions) sheet.renderRegion(r);
-    sheet.recalc();
-  };
-  $('#f-dec').onchange = e => set('decimals', Math.max(0, Math.min(15, +e.target.value || 0)));
-  $('#f-exp').onchange = e => set('expThreshold', Math.max(1, Math.min(15, +e.target.value || 3)));
-  $('#f-zeros').onchange = e => set('trailingZeros', e.target.checked);
-  $('#c-auto').onchange = e => set('autoCalc', e.target.checked);
-  $('#c-origin').onchange = e => set('origin', +e.target.value);
-  $('#c-deg').onchange = e => set('degrees', +e.target.value);
-  $('#c-units').onchange = e => set('resultUnits', e.target.value);
-  $('#f-color').addEventListener('mousedown', e => { if (sheet.editing?.text) e.stopPropagation(); });
-  $('#f-color').onchange = e => exec('foreColor', e.target.value);
-  syncSettings(sheet.settings);
-}
-
 // ---------- menú Archivo ----------
 function openFileMenu() {
   const m = $('#filemenu');
@@ -355,14 +293,34 @@ function openFileMenu() {
     document.createElement('hr'),
     it('save', 'Guardar como plantilla…', '', () => import('./templates.js').then(m => m.saveAsTemplate(api))),
     it('mcdx', 'Abrir hoja de Mathcad Prime (.mcdx) o Calcpad (.cpd)…', '', () => openDoc()),
-    it('mcdx', 'Exportar a Mathcad Prime (.mcdx)…', '', () => import('./mcdxExport.js').then(async m => saveBinary(await m.exportMcdx(sheet), ui.title() + '.mcdx', 'Mathcad Prime (*.mcdx)|*.mcdx')).catch(e => alertDialog('No se pudo exportar: ' + e.message))),
+    it('mcdx', 'Exportar a Mathcad Prime (.mcdx)…', '', () => exportMcdxFile()),
     it('pdf', 'Exportar PDF…', '', () => exportPdf()),
     it('export', 'Exportar a Calcpad (.cpd)…', '', () => exportCpd()),
     it('print', 'Imprimir…', 'Ctrl+P', () => printDoc()),
     document.createElement('hr'),
+    it('props', 'Propiedades de la hoja…', '', () => propertiesDialog()),
+    it('gear', 'Opciones predeterminadas…', '', () => optionsDialog()),
     it('kbd', 'Atajos de teclado', 'F1', () => helpDialog())
   );
   m.hidden = false;
+  if (host) call('recent').then(list => {
+    if (!list?.length || m.hidden) return;
+    const h = document.createElement('div');
+    h.className = 'recent';
+    h.innerHTML = '<div class="rtitle">Recientes</div>';
+    for (const path of list) {
+      const b = document.createElement('button');
+      b.title = path;
+      b.innerHTML = `<span>${escapeHtml(path.split(/[\\/]/).pop())}</span>`;
+      b.onclick = async () => {
+        closeFileMenu();
+        if (!(await confirmDiscard())) return;
+        try { loadFile(await call('openPath', path)); } catch (e) { alertDialog(e.message); }
+      };
+      h.append(b);
+    }
+    m.append(h);
+  }).catch(() => { });
 }
 function closeFileMenu() { $('#filemenu').hidden = true; }
 
@@ -455,6 +413,12 @@ async function saveDoc(saveAs = false) {
   return true;
 }
 
+function exportMcdxFile() {
+  return import('./mcdxExport.js')
+    .then(async m => saveBinary(await m.exportMcdx(sheet), ui.title() + '.mcdx', 'Mathcad Prime (*.mcdx)|*.mcdx'))
+    .catch(e => alertDialog('No se pudo exportar a Mathcad: ' + e.message));
+}
+
 // Guarda bytes (Uint8Array) con el diálogo del programa, o como descarga en el navegador.
 async function saveBinary(bytes, suggested, filter) {
   if (host) {
@@ -507,7 +471,7 @@ function withPrintLayout(fn) {
 
 function exportPdf() {
   if (!host) return printDoc();
-  return withPrintLayout(() => call('pdf', { suggested: ui.title() + '.pdf' }).catch(e => alertDialog(e.message)));
+  return withPrintLayout(() => call('pdf', { suggested: ui.title() + '.pdf', widthIn: PAGE.widthIn, heightIn: PAGE.heightIn }).catch(e => alertDialog(e.message)));
 }
 
 function printDoc() {
@@ -548,7 +512,7 @@ document.addEventListener('paste', e => {
   if (text) { e.preventDefault(); sheet.newText(sheet.crosshair.x, sheet.crosshair.y, escapeHtml(text)); }
 });
 
-const escapeHtml = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
 
 // ---------- diálogos ----------
 function openModal(html, onReady) {
@@ -710,6 +674,8 @@ document.addEventListener('keydown', e => {
     if (k === 'o') { e.preventDefault(); return openDoc(); }
     if (k === 'n') { e.preventDefault(); return newDoc(); }
     if (k === 'p') { e.preventDefault(); return printDoc(); }
+    if (k === 'f' && !sheet.editing?.text) { e.preventDefault(); return findDialog(); }
+    if (k === 'h' && !sheet.editing?.text) { e.preventDefault(); return findDialog(true); }
     if (k === 'z' && !sheet.editing?.text) { e.preventDefault(); return sheet.undo(); }
     if (k === 'y' && !sheet.editing?.text) { e.preventDefault(); return sheet.redo(); }
     if (!sheet.editing) {
@@ -737,11 +703,35 @@ $('#st-calc').onclick = () => {
   const r = sheet.regions.find(x => x.el.classList.contains('err'));
   if (r) { sheet.scrollIntoView(r.el); sheet.startEditing(r); }
 };
+// Recuperación: copia de la hoja cada minuto; si el programa se cierra mal, se ofrece al abrir.
+const RECOVERY_KEY = 'mathpad.recovery';
+function startRecovery() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(RECOVERY_KEY) || 'null'); } catch { }
+  if (saved?.content) {
+    const when = new Date(saved.time).toLocaleString('es-PE');
+    openModal(`<h2>Recuperar hoja</h2><p>Hay una copia de «${escapeHtml(saved.name)}» del ${when} que no se guardó. ¿Abrirla?</p>
+      <div class="actions"><button class="btn" data-a="no">Descartar</button><button class="btn primary" data-a="yes">Recuperar</button></div>`, (d, close) => {
+      d.querySelector('[data-a=no]').onclick = () => { try { localStorage.removeItem(RECOVERY_KEY); } catch { } close(); };
+      d.querySelector('[data-a=yes]').onclick = () => { close(); try { sheet.load(saved.content); doc.name = saved.name; sheet.setDirty(true); updateTitle(); } catch (e) { alertDialog(e.message); } };
+    });
+  }
+  setInterval(() => {
+    try {
+      if (sheet.dirty) localStorage.setItem(RECOVERY_KEY, JSON.stringify({ name: doc.name, time: Date.now(), content: sheet.serialize() }));
+      else localStorage.removeItem(RECOVERY_KEY);
+    } catch { }
+  }, 60000);
+}
+
 window.addEventListener('beforeunload', e => { if (!host && sheet.dirty) e.preventDefault(); });
 
 if (!host && location.hostname === 'localhost') import('./devtest.js');
 
 buildRibbon();
-bindSettings();
+bindPanels();
+sheet.userDefaults = loadUserDefaults();
+if (sheet.userDefaults) sheet.newDoc();
+startRecovery();
 updateTitle();
 ui.onContext('none');

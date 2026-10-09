@@ -1,10 +1,12 @@
 // Modelo de una expresión: filas (row) de átomos. Un átomo es un carácter ('ch'),
 // un operador ('op') o un contenedor con sus propias filas (fracción, raíz, potencia...).
+import { parseLinear } from './linear.js';
 
 export const SLOTS = {
   frac: ['n', 'd'], sup: ['e'], sub: ['s'], idx: ['i'], sqrt: ['a'], root: ['n', 'a'],
   paren: ['a'], abs: ['a'], sum: ['v', 'f', 't', 'a'], prod: ['v', 'f', 't', 'a'],
-  int: ['f', 't', 'a', 'v'], der: ['v', 'a']
+  int: ['f', 't', 'a', 'v'], der: ['v', 'a'],
+  for: ['v', 'r', 'b'], while: ['c', 'b'], str: ['s']
 };
 
 // Átomos que se pegan al operando anterior (no son operandos por sí solos).
@@ -172,9 +174,13 @@ export const rowFromJSON = items => newRow((items || []).map(atomFromJSON));
 
 export const cloneAtoms = atoms => atoms.map(a => atomFromJSON(atomToJSON(a)));
 
-// Texto plano -> átomos (para pegar o escribir rápido): a+b*c, x^2, sqrt(...)
+// Texto plano -> átomos (para pegar): sintaxis lineal o de Calcpad, con fracciones, potencias,
+// raíces, subíndices y matrices (ver linear.js). Si no se entiende, se pega carácter por carácter.
 const TEXT_OPS = { '+': '+', '-': '−', '*': '·', '<': '<', '>': '>', ',': ',', '≤': '≤', '≥': '≥', '≠': '≠', '≡': '≡', '·': '·', '−': '−', '×': '×', '!': '!' };
 export function atomsFromText(text) {
+  try {
+    return parseLinear(text.trim(), { origin: globalThis.sheet?.settings?.origin ?? 0 });
+  } catch { /* texto que no es una expresión: se pega tal cual */ }
   const out = [];
   for (const c of text.replace(/\s+/g, '')) {
     if (TEXT_OPS[c]) out.push(op(TEXT_OPS[c]));

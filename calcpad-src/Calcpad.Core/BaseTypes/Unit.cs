@@ -1138,8 +1138,8 @@ namespace Calcpad.Core
             return factor;
         }
 
-        // SI form of a mechanical unit, as Mathcad shows results (N, Pa, N*m, kg*m^2...). Null if not applicable.
-        internal string SiText()
+        // Result units as Mathcad shows them in a unit system: "si" (N, Pa, N*m...) or "uscs" (lbf, ft, psi...).
+        internal string SystemText(string system)
         {
             if (IsDimensionless || HasTemp)
                 return null;
@@ -1152,17 +1152,19 @@ namespace Calcpad.Core
             static string Pow(string n, float p) =>
                 p == 1f ? n : n + "^" + p.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+            var us = system == "uscs";
+            string len = us ? "ft" : "m", mass = us ? "lb" : "kg", force = us ? "lbf" : "N";
             float M = P(0), L = P(1), T = P(2);
             if (M == 1f && T == -2f)
             {
-                if (L == -1f) return "Pa";
-                if (L == 1f) return "N";
-                if (L == 2f) return "N*m";
+                if (L == -1f) return us ? "psi" : "Pa";
+                if (L == 1f) return force;
+                if (L == 2f) return force + "*" + len;
                 var rest = L - 1f;
-                return rest > 0 ? "N*" + Pow("m", rest) : "N/" + Pow("m", -rest);
+                return rest > 0 ? force + "*" + Pow(len, rest) : force + "/" + Pow(len, -rest);
             }
             if (M == 1f && L == 2f && T == -3f)
-                return "W";
+                return us ? "hp" : "W";
 
             var num = new List<string>();
             var den = new List<string>();
@@ -1171,8 +1173,8 @@ namespace Calcpad.Core
                 if (p > 0) num.Add(Pow(n, p));
                 else if (p < 0) den.Add(Pow(n, -p));
             }
-            Add("kg", M);
-            Add("m", L);
+            Add(mass, M);
+            Add(len, L);
             Add("s", T);
             var s = num.Count == 0 ? "1" : string.Join("*", num);
             if (den.Count == 1) s += "/" + den[0];

@@ -97,7 +97,19 @@ function conv(e, ctx) {
     }
     case 'id': return idAtoms(e, ctx.inUnit);
     case 'real': return chars(e.textContent.trim());
-    case 'str': return chars('"' + e.textContent + '"');
+    case 'str': return [box('str', { s: [...e.textContent].map(c => ch(c)) })];
+    case 'while': {
+      const [cond, ...rest] = k;
+      const lines = rest.flatMap(x => x.localName === 'program' ? programLines(x, ctx) : [newRow(conv(x, ctx))]);
+      return [box('while', { c: conv(cond, ctx), b: [program(lines.length ? lines : [newRow()])] })];
+    }
+    case 'for': {
+      const [v, r, ...rest] = k;
+      const lines = rest.flatMap(x => x.localName === 'program' ? programLines(x, ctx) : [newRow(conv(x, ctx))]);
+      return [box('for', { v: conv(v, ctx), r: conv(r, ctx), b: [program(lines.length ? lines : [newRow()])] })];
+    }
+    case 'break': return [op('break')];
+    case 'continue': return [op('continue')];
     case 'placeholder': return [];
     case 'parens': return [box('paren', { a: conv(k[0], ctx) })];
     case 'sequence': case 'boundVars': return k.flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx));
@@ -160,6 +172,20 @@ function applyAtoms(e, ctx) {
     case 'percent': return [...A(0), ch('%')];
     case 'indexer': return [...A(0), box('idx', { i: args.slice(1).flatMap((x, i) => i ? [op(','), ...conv(x, ctx)] : conv(x, ctx)) })];
     case 'transpose': return [...A(0), box('sup', { e: [ch('T')] })];
+  }
+  // operadores con variable ligada: sumatoria, productoria, integral, derivada
+  const lam = args.find(x => x.localName === 'lambda');
+  if (lam) {
+    const bv = kids(lam).find(x => x.localName === 'boundVars');
+    const v = bv ? conv(bv, ctx) : [];
+    const bodyEl = kids(lam).find(x => x.localName !== 'boundVars');
+    const bodyA = bodyEl ? conv(bodyEl, ctx) : [];
+    const bounds = args.find(x => x.localName === 'bounds');
+    const lo = bounds?.children[0] ? conv(bounds.children[0], ctx) : [];
+    const hi = bounds?.children[1] ? conv(bounds.children[1], ctx) : [];
+    if (name === 'summation' || name === 'product') return [box(name === 'summation' ? 'sum' : 'prod', { v, f: lo, t: hi, a: bodyA })];
+    if (name === 'integral') return [box('int', { f: lo, t: hi, a: bodyA, v })];
+    if (name === 'derivative') return [box('der', { v, a: bodyA })];
   }
   if (BOOL[name]) return [...A(0), op(BOOL[name]), ...A(1)];
   ctx.warnings.push(name);

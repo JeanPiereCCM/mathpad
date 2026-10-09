@@ -1,6 +1,6 @@
 // Dibuja las expresiones con MathML (fracciones, raíces y paréntesis los acomoda el navegador).
 import { tokenizeChars, SLOTS } from './model.js';
-import { subText, KEYWORDS } from './translate.js';
+import { subText, KEYWORDS, stringOf } from './translate.js';
 
 const NS = 'http://www.w3.org/1998/Math/MathML';
 
@@ -35,7 +35,15 @@ function opNode(v) {
   return m('mo', attrs, OP_TEXT[v] ?? v);
 }
 
+const STYLE_OF = { var: 'variable', unit: 'unit', const: 'constant', fn: 'function', num: 'number' };
+function isItalic(cls, ctx) {
+  const st = ctx.styles?.[STYLE_OF[cls]];
+  if (st) return !!st.italic;
+  return cls === 'var' || cls === 'const';
+}
+
 function classify(name, next, ctx) {
+  if (ctx.str) return 'txt';
   if (ctx.inSub) return 'var';
   if (ctx.units) return 'unit';
   if (next?.k === 'paren') return BUILTIN_FN.has(name) && !ctx.defined?.has(name) ? 'fn' : 'var';
@@ -72,9 +80,10 @@ export function renderRow(row, ctx) {
         const full = next?.k === 'sub' ? name + '_' + subText(next.rows.s) : name;
         const cls = t.type === 'num' ? 'num' : t.type === 'sym' ? 'sym' : classify(full, next, ctx);
         const g = m('mrow', { class: 'tok ' + cls + (prevType ? ' gap' : '') });
+        const italic = isItalic(cls, ctx);
         for (const x of atoms) {
-          const e = t.type === 'num' ? m('mn', null, x.v)
-            : m('mi', cls === 'var' || cls === 'const' ? null : { mathvariant: 'normal' }, x.v);
+          const e = ctx.str ? m('mtext', null, x.v) : t.type === 'num' ? m('mn', null, x.v)
+            : m('mi', italic ? null : { mathvariant: 'normal' }, x.v);
           x.el = e;
           g.append(e);
         }
@@ -143,6 +152,20 @@ function renderBox(a, ctx) {
       return m('mrow', null,
         m('mfrac', null, m('mi', { mathvariant: 'normal' }, 'd'), m('mrow', null, m('mi', { mathvariant: 'normal' }, 'd'), R(a, 'v', ctx))),
         R(a, 'a', ctx));
+    case 'str': {
+      const r = renderRow(a.rows.s, { ...ctx, str: true });
+      return m('mrow', { class: 'str' }, m('mo', { lspace: '0', rspace: '0' }, '"'), r, m('mo', { lspace: '0', rspace: '0' }, '"'));
+    }
+    case 'for': case 'while': {
+      const kw = t => m('mo', { class: 'kw', lspace: '0', rspace: '0.4em' }, t);
+      const head = a.k === 'for'
+        ? m('mrow', null, kw('for'), R(a, 'v', ctx), m('mo', { lspace: '0.3em', rspace: '0.3em' }, '∈'), R(a, 'r', ctx))
+        : m('mrow', null, kw('while'), R(a, 'c', ctx));
+      const t = m('mtable', { class: 'loop', columnalign: 'left' },
+        m('mtr', null, m('mtd', { columnalign: 'left' }, head)),
+        m('mtr', null, m('mtd', { columnalign: 'left', class: 'loopbody' }, R(a, 'b', ctx))));
+      return m('mrow', null, t);
+    }
     case 'prog': {
       const t = m('mtable', { class: 'prog', columnalign: 'left' });
       for (const n of a.order) t.append(m('mtr', null, m('mtd', { columnalign: 'left' }, R(a, n, ctx))));
@@ -159,10 +182,15 @@ export function formatNumber(x, f) {
   const neg = x < 0;
   let ax = Math.abs(x);
   let exp = null;
-  if (ax !== 0 && (ax >= Math.pow(10, f.expThreshold) || ax < Math.pow(10, -f.expThreshold))) {
+  const notation = f.notation || 'general';
+  const sci = notation === 'scientific' || notation === 'engineering' ||
+    (notation === 'general' && ax !== 0 && (ax >= Math.pow(10, f.expThreshold) || ax < Math.pow(10, -f.expThreshold)));
+  if (ax !== 0 && sci) {
     exp = Math.floor(Math.log10(ax));
+    if (notation === 'engineering') exp = Math.floor(exp / 3) * 3;
     ax = ax / Math.pow(10, exp);
-    if (+ax.toFixed(f.decimals) >= 10) { ax /= 10; exp++; }
+    if (+ax.toFixed(f.decimals) >= (notation === 'engineering' ? 1000 : 10)) { ax /= notation === 'engineering' ? 1000 : 10; exp += notation === 'engineering' ? 3 : 1; }
+    if (exp === 0 && notation !== 'scientific') exp = null;
   }
   let s = ax.toFixed(f.decimals);
   if (!f.trailingZeros && s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
@@ -180,7 +208,8 @@ export function numberNode(x, f) {
 const UNIT_ALIAS = { kNm: 'kN·m', Nm: 'N·m', MNm: 'MN·m', tfm: 'tf·m', kgfm: 'kgf·m' };
 
 // "kgf∕cm^2" -> fracción con kgf arriba y cm² abajo (como lo muestra Mathcad).
-export function unitNode(text) {
+export function unitNode(text, styles) {
+  const uattr = styles?.unit?.italic ? { class: 'unit' } : { mathvariant: 'normal', class: 'unit' };
   if (!text) return null;
   const [num, den] = text.replace(/∕/g, '/').split('/');
   const factors = s => s.split(/[·*]/).filter(Boolean).flatMap(f => {
@@ -189,7 +218,7 @@ export function unitNode(text) {
     if (alias) return alias.split('·').map((x, k, arr) => [x, k === arr.length - 1 ? e : undefined]);
     return [[b, e]];
   }).map(([b, e], k) => {
-    const base = m('mi', { mathvariant: 'normal', class: 'unit' }, b);
+    const base = m('mi', uattr, b);
     const node = e ? m('msup', null, base, m('mn', { class: 'unit' }, e.replace(/[()]/g, '').replace('-', '−'))) : base;
     return k ? [m('mo', { lspace: '0', rspace: '0', class: 'unit' }, '·'), node] : [node];
   }).flat();
@@ -206,11 +235,13 @@ export function commonUnit(units) {
 export function valueNode(out, f, showUnit) {
   if (out.kind === 'scalar') {
     const re = out.re[0], im = out.im?.[0] || 0;
+    const str = stringOf(re);
+    if (str !== undefined) return m('mrow', { class: 'str' }, m('mtext', null, `"${str}"`));
     if (im) {
-      const n = m('mrow', null, numberNode(re, f), m('mo', null, im < 0 ? '−' : '+'), numberNode(Math.abs(im), f), m('mi', { mathvariant: 'normal' }, 'i'));
-      return showUnit ? m('mrow', null, n, unitNode(out.units?.[0])) : n;
+      const n = m('mrow', null, numberNode(re, f), m('mo', null, im < 0 ? '−' : '+'), numberNode(Math.abs(im), f), m('mi', { mathvariant: 'normal' }, f.imag || 'i'));
+      return showUnit ? m('mrow', null, n, unitNode(out.units?.[0], f.styles)) : n;
     }
-    return m('mrow', null, numberNode(re, f), showUnit ? spacedUnit(out.units?.[0]) : null);
+    return m('mrow', null, numberNode(re, f), showUnit ? spacedUnit(out.units?.[0], f.styles) : null);
   }
   if (out.kind === 'vector' || out.kind === 'matrix') {
     const common = commonUnit(out.units);
@@ -220,21 +251,21 @@ export function valueNode(out, f, showUnit) {
       const tr = m('mtr');
       for (let c = 0; c < out.cols; c++) {
         const k = r * out.cols + c;
-        const cell = m('mrow', null, numberNode(out.re[k], f), showUnit && common === undefined ? spacedUnit(out.units[k]) : null);
+        const cell = m('mrow', null, numberNode(out.re[k], f), showUnit && common === undefined ? spacedUnit(out.units[k], f.styles) : null);
         tr.append(m('mtd', null, cell));
       }
       t.append(tr);
     }
     if (shown < out.rows) t.append(m('mtr', null, m('mtd', null, m('mi', null, '⋮'))));
     return m('mrow', null, mo('[', { fence: 'true', stretchy: 'true' }), t, mo(']', { fence: 'true', stretchy: 'true' }),
-      showUnit && common ? spacedUnit(common) : null);
+      showUnit && common ? spacedUnit(common, f.styles) : null);
   }
   if (out.kind === 'function') return null;
   return m('mi', null, '?');
 }
 
-function spacedUnit(text) {
-  const u = unitNode(text);
+function spacedUnit(text, styles) {
+  const u = unitNode(text, styles);
   if (!u) return null;
   u.classList.add('gap');
   return u;

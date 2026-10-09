@@ -12,6 +12,7 @@ namespace Calcpad.Core
         public string Type { get; set; } = "math";   // math | plot
         public string Expr { get; set; }
         public bool Si { get; set; }
+        public string System { get; set; }
         public string[] Ys { get; set; }
         public string X { get; set; }
         public string XMin { get; set; }
@@ -94,7 +95,7 @@ namespace Calcpad.Core
                             parser.Fill(o);
                             parser.ConvertTo(o, item.Expr[(k + 1)..]);
                         }
-                        if (item.Si) parser.ToSi(o);
+                        if (item.Si || item.System is not null) parser.ToSystem(o, item.System ?? "si");
                     }
                 }
                 catch (Exception e)
@@ -253,13 +254,13 @@ namespace Calcpad.Core
         }
 
         // Results in SI, like Mathcad when no unit is typed after the result.
-        internal void ToSi(VisualOutput o)
+        internal void ToSystem(VisualOutput o, string system)
         {
             if (o.Units is null) return;
             for (int k = 0; k < o.Units.Length; ++k)
             {
                 var u = UnitAt(k);
-                var text = u?.SiText();
+                var text = u?.SystemText(system);
                 if (text is null || text == u.Text) continue;
                 Unit target;
                 try { target = UnitsParser.Parse(text, _units, IsUs); }

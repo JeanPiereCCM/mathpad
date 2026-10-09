@@ -1,5 +1,6 @@
 // Traduce las filas visuales a la sintaxis de Calcpad (el motor).
 import { tokenizeChars, isIdChar } from './model.js';
+import { compileProgram, isSimpleProgram } from './programs.js';
 
 // Nombres de Mathcad que en Calcpad se llaman distinto.
 const FN_MAP = {
@@ -12,6 +13,22 @@ const OPS = {
   '+': '+', '−': '-', '·': '*', '×': '*', '/': '/', ':=': '=', '≡': '≡', '<': '<', '>': '>',
   '≤': '≤', '≥': '≥', '≠': '≠', ',': ';', '∧': '∧', '∨': '∨', '←': '=', '!': '!'
 };
+
+// Cadenas de texto ("Ok", "No cumple"): Calcpad no tiene cadenas, así que cada texto distinto
+// se representa con un número marcado que nunca sale de un cálculo normal, y se muestra de vuelta.
+// Enteros negativos enormes (exactos en doble precisión) para que la comparación sea exacta.
+const STR_BASE = -8765432109870000;
+const strToNum = new Map(), numToStr = new Map();
+export function stringValue(text) {
+  if (!strToNum.has(text)) {
+    const v = STR_BASE - 7 * strToNum.size;
+    strToNum.set(text, v);
+    numToStr.set(v, text);
+  }
+  return strToNum.get(text);
+}
+export const stringOf = x => numToStr.get(x);
+const numLiteral = v => `(${v})`;
 
 // Nombre de variable: letras + subíndice literal (A_s). Calcpad no acepta comas ni puntos.
 export function subText(row) {
@@ -119,6 +136,12 @@ export function tr(items, ctx) {
       case 'prog':
         pushOperand(out, progExpr(a, ctx), 'x');
         break;
+      case 'str':
+        pushOperand(out, numLiteral(stringValue(a.rows.s.items.map(x => x.v || '').join(''))), 'x');
+        break;
+      case 'for': case 'while':
+        pushOperand(out, compileProgram([[a]], ctx), 'x');
+        break;
     }
     i++;
   }
@@ -167,6 +190,7 @@ function callExpr(name, args, ctx) {
 // Programa de Mathcad -> bloque de Calcpad. Líneas: "x ← expr", "valor if cond", "valor otherwise".
 function progExpr(a, ctx) {
   const lines = a.order.map(n => a.rows[n].items).filter(l => l.length);
+  if (!isSimpleProgram(lines)) return compileProgram(lines, ctx);
   const stmts = [];
   const cases = [];
   let fallback = null;
@@ -188,7 +212,7 @@ function progExpr(a, ctx) {
 }
 
 // Palabras clave de programa (son operadores en negrita).
-export const KEYWORDS = new Set(['if', 'otherwise', 'return']);
+export const KEYWORDS = new Set(['if', 'otherwise', 'return', 'break', 'continue']);
 function findKeyword(items) {
   for (let i = 0; i < items.length; i++) {
     const a = items[i];

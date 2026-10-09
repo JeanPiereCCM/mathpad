@@ -646,7 +646,7 @@ namespace Calcpad.Core
                 var n = expressions.Count - 1;
                 var result = expressions[n];
                 expressions[n] = Expression.Assign(resultVariable, result);
-                var maxCountExpression = Expression.Constant(1000000000);
+                var maxCountExpression = Expression.Constant(10000000);
                 expressions.Add(Expression.PreIncrementAssign(counterVariable));
                 expressions.Add(
                     Expression.IfThen(
