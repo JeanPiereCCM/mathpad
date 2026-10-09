@@ -128,7 +128,7 @@ export class Sheet {
     };
     if (r.type === 'math') return { ...base, root: rowToJSON(r.root), unit: rowToJSON(r.unit) };
     if (r.type === 'text') return { ...base, w: r.w, html: r.html };
-    if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
+    if (r.type === 'plot') return { ...base, w: r.w, h: r.h, f: Object.fromEntries(PLOT_FIELDS.map(k => [k, rowToJSON(r.f[k])])), ...(r.pf ? { pf: r.pf } : {}) };
     if (r.type === 'solve') return { ...base, f: Object.fromEntries(SOLVE_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
     if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
@@ -139,7 +139,7 @@ export class Sheet {
     const r = { id: j.id || newId(), type: j.type, x: j.x || 0, y: j.y || 0, area: j.area, style: j.style, fmt: j.fmt, disabled: !!j.disabled };
     if (r.type === 'math') { r.root = rowFromJSON(j.root); r.unit = rowFromJSON(j.unit); }
     if (r.type === 'text') { r.w = j.w; r.html = j.html || ''; }
-    if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
+    if (r.type === 'plot') { r.w = j.w || 300; r.h = j.h || 200; r.f = Object.fromEntries(PLOT_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); r.pf = j.pf; }
     if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
     if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
@@ -416,9 +416,9 @@ export class Sheet {
     return this.addRegion({ id: newId(), type: 'text', x, y, html, w: null });
   }
 
-  newPlot(x, y) {
+  newPlot(x, y, polar) {
     const f = Object.fromEntries(PLOT_FIELDS.map(k => [k, newRow()]));
-    return this.addRegion({ id: newId(), type: 'plot', x, y, w: 320, h: 210, f });
+    return this.addRegion({ id: newId(), type: 'plot', x, y, w: polar ? 260 : 320, h: polar ? 260 : 210, f, pf: polar ? { polar: true } : undefined });
   }
 
   newSolve(x, y) {
@@ -718,7 +718,7 @@ export class Sheet {
     r.el.replaceChildren(grid, h);
     const out = this.results.get(r.id);
     const lim = this.plotLimits(r);
-    drawPlot(svg, r.w, r.h, out, lim);
+    drawPlot(svg, r.w, r.h, out, lim, r.pf, splitTop(r.f.ys.items).map(p => this.atomsToText(p)));
     if (editingField) {
       this.editing.fieldEl = r.el.querySelector(`[data-field="${editingField}"]`);
       this.redrawCaret();
@@ -1136,6 +1136,7 @@ export class Sheet {
     this.paper.addEventListener('dblclick', e => {
       const r = this.regionOf(e.target);
       if (r?.type === 'text' && this.editing?.region !== r) this.startEditing(r, { x: e.clientX, y: e.clientY });
+      if (r?.type === 'plot' && !e.target.closest?.('[data-field]')) import('./plotfmt.js').then(m => m.plotFormatDialog(this, r, window.mathpad));
     });
     this.scroller.addEventListener('wheel', e => {
       if (e.ctrlKey) { e.preventDefault(); this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); }
@@ -1515,6 +1516,7 @@ export class Sheet {
       case 'text': this.finishEditing(); return this.newText(this.crosshair.x, this.crosshair.y);
       case 'math': this.finishEditing(); return this.newMath(this.crosshair.x, this.crosshair.y);
       case 'plot': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y);
+      case 'polar': this.finishEditing(); return this.newPlot(this.crosshair.x, this.crosshair.y, true);
       case 'solve': this.finishEditing(); return this.newSolve(this.crosshair.x, this.crosshair.y);
       case 'op': return ed().insertOp(args[0]);
       case 'wrap': return ed().wrap(args[0]);

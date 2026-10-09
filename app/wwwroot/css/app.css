@@ -239,3 +239,9 @@ math.mp .ctl-check mtext { background: none; border: 0; font-size: 14px; }
 .ctlpop .row { display: flex; gap: 6px; align-items: center; padding: 4px 10px; }
 .ctlpop input[type=number] { width: 56px; }
 @media print { math.mp .ctl mtext { background: none; border: 0; } }
+
+.psvg .grid line.minor { stroke: #f1f3f6; }
+.psvg .grid circle { stroke: #e6e9ee; }
+.psvg .legend { fill: #fff; fill-opacity: .9; stroke: #c7ccd3; }
+.psvg .ptitle { font: 600 12.5px "Segoe UI", sans-serif; fill: #1f2328; }
+.psvg .plabel { font: 11.5px "Segoe UI", sans-serif; fill: #374151; }

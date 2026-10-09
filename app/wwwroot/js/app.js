@@ -89,6 +89,8 @@ const I = {
   combo: '<svg viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="13" rx="2" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M21 9v13" stroke="#4b5563"/><path d="M23 14l2.5 3 2.5-3" fill="#1f5fae"/><path d="M7 15.5h10" stroke="#1f2328" stroke-width="1.6"/></svg>',
   check: '<svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" rx="3" fill="#fff" stroke="#4b5563" stroke-width="1.6"/><path d="M10 16l4 4 8-9" fill="none" stroke="#2e7d32" stroke-width="2.6"/></svg>',
   slider: '<svg viewBox="0 0 32 32"><path d="M4 16h24" stroke="#9aa3ad" stroke-width="3" stroke-linecap="round"/><path d="M4 16h13" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="16" r="5" fill="#fff" stroke="#1f5fae" stroke-width="2"/></svg>',
+  polar: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#9aa3ad"/><circle cx="16" cy="16" r="6" fill="none" stroke="#c7ccd3"/><path d="M4 16h24M16 4v24" stroke="#c7ccd3"/><path d="M16 16c4-8 10-6 9 0s-6 9-9 0c-3-8-9-6-8 0s5 8 8 0" fill="none" stroke="#c0392b" stroke-width="1.6"/></svg>',
+  plotfmt: '<svg viewBox="0 0 32 32"><path d="M5 4v23h24" fill="none" stroke="#1f2328" stroke-width="1.5"/><path d="M7 22l6-7 5 4 9-11" fill="none" stroke="#1f5fae" stroke-width="1.8" stroke-dasharray="4 2"/><circle cx="13" cy="15" r="2" fill="#c0392b"/><circle cx="18" cy="19" r="2" fill="#c0392b"/></svg>',
   page: '<svg viewBox="0 0 32 32"><path d="M8 3h12l6 6v20H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><path d="M11 9h8M11 13h12M11 17h12M11 21h9" stroke="#9fb3d1" stroke-width="1.4"/></svg>',
   hf: '<svg viewBox="0 0 32 32"><path d="M8 3h16v26H8z" fill="#fff" stroke="#4b5563" stroke-width="1.4"/><rect x="10" y="5" width="12" height="3" fill="#1f5fae"/><rect x="10" y="24" width="12" height="3" fill="#1f5fae"/><path d="M11 12h10M11 16h10M11 20h7" stroke="#c7ccd3" stroke-width="1.4"/></svg>',
   find: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#eef4fc" stroke="#1f5fae" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f5fae" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -221,7 +223,8 @@ const TABS = [
   },
   {
     name: 'Gráficos', groups: [
-      { label: 'Insertar', items: [B('plot', 'Gráfico XY', cmd('plot'), 'Gráfico XY ( @ )')] },
+      { label: 'Insertar', items: [B('plot', 'Gráfico XY', cmd('plot'), 'Gráfico XY ( @ )'), B('polar', 'Gráfico polar', cmd('polar'), 'r(θ) en coordenadas polares: eje Y = radio, eje X = ángulo')] },
+      { label: 'Formato', items: [B('plotfmt', 'Formato del gráfico', () => plotFormat(), 'Escala logarítmica, leyenda, colores, líneas y marcadores (o doble clic en el gráfico)')] },
       { label: 'Cómo se usa', html: '<div style="max-width:420px;line-height:1.35;color:#4b5563;padding-top:4px">Escriba en el eje Y la función (por ejemplo <i>f(x)</i> o <i>sin(x), cos(x)</i>) y en el eje X la variable. Si la variable no está definida, se grafica entre los límites de los extremos del eje X (por defecto −10 a 10). Si es un vector, se grafican los puntos.</div>' }
     ]
   },
@@ -433,6 +436,12 @@ async function saveDoc(saveAs = false) {
   sheet.setDirty(false);
   updateTitle();
   return true;
+}
+
+function plotFormat() {
+  const r = sheet.editing?.plot?.type === 'plot' ? sheet.editing.plot : [...sheet.selected].find(x => x.type === 'plot');
+  if (!r) return toast('Seleccione un gráfico (clic en él) o haga doble clic sobre el gráfico.');
+  import('./plotfmt.js').then(m => m.plotFormatDialog(sheet, r, api));
 }
 
 function exportMcdxFile() {
