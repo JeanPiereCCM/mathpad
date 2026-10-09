@@ -81,6 +81,10 @@ namespace Calcpad.Core
             return D.AlmostEquals(other.D * d);
         }
 
+        // Un cero es compatible con cualquier unidad (Mathcad): 0 ≤ 5 tf, x - 0 cm…
+        private static double ZeroConv(RealValue a, RealValue b, char op) =>
+            (a.D == 0d || b.D == 0d) && !Unit.IsConsistent(a.Units, b.Units) ? 1d : Unit.Convert(a.Units, b.Units, op);
+
         public int CompareTo(RealValue other)
         {
             if (D == 0d || other.D == 0d || !Unit.IsConsistent(Units, other.Units))
@@ -220,36 +224,36 @@ namespace Calcpad.Core
         }
 
         public static RealValue operator ==(RealValue a, RealValue b) =>
-            a.D.AlmostEquals(b.D * Unit.Convert(a.Units, b.Units, '≡')) ? One : Zero;
+            a.D.AlmostEquals(b.D * ZeroConv(a, b, '≡')) ? One : Zero;
 
         public static RealValue operator !=(RealValue a, RealValue b) =>
-            a.D.AlmostEquals(b.D * Unit.Convert(a.Units, b.Units, '≠')) ? Zero : One;
+            a.D.AlmostEquals(b.D * ZeroConv(a, b, '≠')) ? Zero : One;
 
         public static RealValue operator <(RealValue a, RealValue b)
         {
             var c = a.D;
-            var d = b.D * Unit.Convert(a.Units, b.Units, '<');
+            var d = b.D * ZeroConv(a, b, '<');
             return c < d && !c.AlmostEquals(d) ? One : Zero;
         }
 
         public static RealValue operator >(RealValue a, RealValue b)
         {
             var c = a.D;
-            var d = b.D * Unit.Convert(a.Units, b.Units, '>');
+            var d = b.D * ZeroConv(a, b, '>');
             return c > d && !c.AlmostEquals(d) ? One : Zero;
         }
 
         public static RealValue operator <=(RealValue a, RealValue b)
         {
             var c = a.D;
-            var d = b.D * Unit.Convert(a.Units, b.Units, '≤');
+            var d = b.D * ZeroConv(a, b, '≤');
             return c <= d || c.AlmostEquals(d) ? One : Zero;
         }
 
         public static RealValue operator >=(RealValue a, RealValue b)
         {
             var c = a.D;
-            var d = b.D * Unit.Convert(a.Units, b.Units, '≥');
+            var d = b.D * ZeroConv(a, b, '≥');
             return c >= d || c.AlmostEquals(d) ? One : Zero;
         }
 

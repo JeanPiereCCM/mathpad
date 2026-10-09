@@ -275,24 +275,41 @@ function plotRegion(body, x, y, warnings) {
 // Programa de Mathcad: cada sentencia es una línea. if/elseif/else -> "valor if condición".
 function programLines(e, ctx) {
   const lines = [];
+  // cada sentencia de una rama lleva la misma condición: "a ← 5 if c", "x if c", "a ← 2 otherwise"
+  const branch = (b, tail) => {
+    for (const st of branchStatements(b)) {
+      const body = st.localName === 'localDefine' ? [...conv(st.children[0], ctx), op('←'), ...conv(st.children[1], ctx)] : conv(st, ctx);
+      lines.push(newRow([...body, ...tail()]));
+    }
+  };
   for (const s of kids(e)) {
     if (s.localName === 'if') {
+      const test = kids(s).find(x => x.localName === 'test');
       for (const part of kids(s)) {
-        if (part.localName === 'test') continue;
-        if (part.localName === 'then') lines.push(newRow([...valueOf(part, ctx), op('if'), ...conv(kids(s).find(x => x.localName === 'test').firstElementChild, ctx)]));
+        if (part.localName === 'then') branch(part, () => [op('if'), ...conv(test.firstElementChild, ctx)]);
         if (part.localName === 'elseif') {
-          const test = kids(part).find(x => x.localName === 'test'), then = kids(part).find(x => x.localName === 'then');
-          lines.push(newRow([...valueOf(then, ctx), op('if'), ...conv(test.firstElementChild, ctx)]));
+          const t2 = kids(part).find(x => x.localName === 'test'), then = kids(part).find(x => x.localName === 'then');
+          branch(then, () => [op('if'), ...conv(t2.firstElementChild, ctx)]);
         }
-        if (part.localName === 'else') lines.push(newRow([...valueOf(part, ctx), op('otherwise')]));
+        if (part.localName === 'else') branch(part, () => [op('otherwise')]);
       }
     } else if (s.localName === 'otherwise' || s.localName === 'else') {
-      lines.push(newRow([...valueOf(s, ctx), op('otherwise')]));
+      branch(s, () => [op('otherwise')]);
     } else if (s.localName === 'return') {
       lines.push(newRow([op('return'), ...conv(s.firstElementChild, ctx)]));
+    } else if (s.localName === 'localDefine') {
+      lines.push(newRow([...conv(s.children[0], ctx), op('←'), ...conv(s.children[1], ctx)]));
     } else lines.push(newRow(conv(s, ctx)));
   }
   return lines.length ? lines : [newRow()];
+}
+
+// Sentencias de una rama (then/else): las de su programa, o la expresión sola.
+function branchStatements(b) {
+  const out = [];
+  const walk = n => { for (const c of kids(n)) { if (c.localName === 'program') walk(c); else out.push(c); } };
+  if (b) walk(b);
+  return out;
 }
 
 // Valor de una rama: si es un programa que termina en "x ← valor", se toma el valor.

@@ -181,14 +181,26 @@ export function tr(items, ctx) {
     }
   }
   // Une: operandos seguidos = multiplicación implícita (5 m -> 5*m).
-  let s = '';
-  for (let k = 0; k < out.length; k++) {
-    const t = out[k];
-    if (k > 0 && t.o && out[k - 1].o) s += '*';
-    s += t.o ? resolve(t) : (t.s === '..' ? '..' : ` ${t.s} `.replace(/^ - $/, '-'));
+  const join = list => {
+    let s = '';
+    for (let k = 0; k < list.length; k++) {
+      const t = list[k];
+      if (k > 0 && t.o && list[k - 1].o) s += '*';
+      s += t.o ? resolve(t) : (t.s === '..' ? '..' : ` ${t.s} `.replace(/^ - $/, '-'));
+    }
+    return s.replace(/\s+/g, ' ').trim().replace(/(^|[(;=*/^,]) ?- /g, '$1-');
+  };
+  // Mathcad: a < b ≤ c  significa  (a < b) ∧ (b ≤ c)
+  const CMP = new Set(['<', '>', '≤', '≥']);
+  const cmp = out.map((t, i) => (!t.o && CMP.has(t.s) ? i : -1)).filter(i => i >= 0);
+  if (cmp.length >= 2 && !out.some(t => !t.o && [';', '=', '∧', '∨', '≡', '≠'].includes(t.s))) {
+    const segs = [];
+    let st = 0;
+    for (const i of cmp) { segs.push(join(out.slice(st, i))); st = i + 1; }
+    segs.push(join(out.slice(st)));
+    return cmp.map((i, k) => `(${segs[k]} ${out[i].s} ${segs[k + 1]})`).join(' ∧ ');
   }
-  return s.replace(/\s+/g, ' ').trim()
-    .replace(/(^|[(;=*/^,]) ?- /g, '$1-');
+  return join(out);
 }
 
 function pushOperand(out, s, kind) {
