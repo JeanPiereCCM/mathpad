@@ -162,7 +162,7 @@ export class Sheet {
     this.results = new Map();
     this.kinds = new Map();
     for (const j of doc.regions || []) this.addRegion(this.regionFromJSON(j), false);
-    for (const r of this.regions) this.placeRegion(r);
+    for (const r of this.regions) { this.placeRegion(r); if (r.type === 'area') this.renderArea(r); }
     if (!keepHistory) {
       this.undoStack = [];
       this.redoStack = [];
@@ -1128,7 +1128,7 @@ export class Sheet {
 
   // ---------- cálculo ----------
   calcCtx() {
-    return { origin: this.settings.origin, kinds: this.kinds, defined: this.defined || new Set() };
+    return { origin: this.settings.origin, kinds: this.kinds, defined: this.defined || new Set(), seen: new Set(), ranges: new Set() };
   }
 
   definedNames() {

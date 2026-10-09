@@ -256,3 +256,5 @@ math.mp .ctl-check mtext { background: none; border: 0; font-size: 14px; }
 .mptable.editing input:focus { background: #fffbe6; }
 .mptable.editing tr:last-child td { background: #fbfcfe; }
 math.mp mo.symarrow { color: #1f2328; }
+.smt .kwb { font: 600 11.5px "Segoe UI", sans-serif; }
+.smgrid { grid-auto-columns: max-content; }

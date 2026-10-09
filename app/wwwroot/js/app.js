@@ -109,6 +109,7 @@ const I = {
 
 // ---------- cinta ----------
 const S = (label, title, action) => ({ t: 'sm', label, title, action });
+const W = (label, title, action) => ({ t: 'smt', label: `<span class="kwb">${label}</span>`, title, action });
 const B = (icon, label, action, title) => ({ t: 'big', icon, label, action, title });
 const cmd = (...a) => () => sheet.command(...a);
 
@@ -152,23 +153,14 @@ const TABS = [
       },
       { label: 'Símbolos', items: [B('greek', 'Griegas', () => paletteDialog('Letras griegas', GREEK_LIST, c => sheet.command('char', c)), 'Letras griegas (o escriba la letra y pulse Ctrl+G)'), B('units', 'Unidades', () => unitsDialog(), 'Insertar unidades')] },
       {
-        label: 'Simbólico', grid: [
-          S('→', 'Evaluación simbólica  (Ctrl+.)', cmd('symbolic')), S('<span style="font:11px Segoe UI">simplify</span>', 'Simplificar', cmd('symbolic', 'simplify')),
-          S('<span style="font:11px Segoe UI">expand</span>', 'Expandir', cmd('symbolic', 'expand')), S('<span style="font:11px Segoe UI">factor</span>', 'Factorizar', cmd('symbolic', 'factor')),
-          S('<span style="font:11px Segoe UI">solve</span>', 'Resolver para una variable: solve, x', cmd('symbolic', 'solve')), S('<span style="font:11px Segoe UI">substitute</span>', 'Sustituir: substitute, x=valor', cmd('symbolic', 'substitute')),
-          S('<span style="font:11px Segoe UI">float</span>', 'Valor numérico: float, decimales', cmd('symbolic', 'float')), S('<span style="font:11px Segoe UI">parfrac</span>', 'Fracciones parciales', cmd('symbolic', 'parfrac')),
-          S('<span style="font:11px Segoe UI">laplace</span>', 'Transformada de Laplace: laplace, t, s', cmd('symbolic', 'laplace'))
-        ]
-      },
-      {
         label: 'Constantes', grid: [S('π', 'Pi  (p + Ctrl+G)', cmd('char', 'π')), S('e', 'Número e', cmd('char', 'e')), S('∞', 'Infinito', cmd('char', '∞')), S('g', 'Gravedad (9.807 m/s²)', cmd('char', 'g'))]
       },
       {
         label: 'Programación', items: [B('prog', 'Programa', cmd('program'), 'Insertar programa (Ctrl+Shift+P)')], grid: [
-          S('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), S('if', 'Condición: valor if condición', cmd('keyword', 'if')), S('otherwise', 'En otro caso', cmd('keyword', 'otherwise')),
-          S('for', 'Bucle: for i ∈ 1..n', cmd('loop', 'for')), S('while', 'Bucle: while condición', cmd('loop', 'while')), S('←', 'Definición local  ( { )', cmd('op', '←')),
-          S('break', 'Salir del bucle (break if condición)', cmd('keyword', 'break')), S('continue', 'Siguiente vuelta del bucle', cmd('keyword', 'continue')), S('return', 'Devolver un valor y terminar', cmd('keyword', 'return')),
-          S('"a"', 'Texto entre comillas (en una región matemática: ")', cmd('string'))
+          W('Línea', 'Agregar línea (Enter dentro del programa)', cmd('line')), W('if', 'Condición: valor if condición', cmd('keyword', 'if')), W('otherwise', 'En otro caso', cmd('keyword', 'otherwise')),
+          W('for', 'Bucle: for i ∈ 1..n', cmd('loop', 'for')), W('while', 'Bucle: while condición', cmd('loop', 'while')), W('← local', 'Definición local  ( { )', cmd('op', '←')),
+          W('break', 'Salir del bucle (break if condición)', cmd('keyword', 'break')), W('continue', 'Siguiente vuelta del bucle', cmd('keyword', 'continue')), W('return', 'Devolver un valor y terminar', cmd('keyword', 'return')),
+          W('"texto"', 'Texto entre comillas (en una región matemática: ")', cmd('string'))
         ]
       }
     ]
@@ -228,6 +220,13 @@ const TABS = [
       {
         label: 'Frecuentes', grid: ['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min', 'if', 'floor', 'ceil', 'round']
           .map(f => ({ t: 'smt', label: f, action: cmd('func', f, f === 'if' ? 3 : 1) }))
+      },
+      {
+        label: 'Simbólico', grid: [
+          W('→ evaluar', 'Evaluación simbólica  (Ctrl+.)', cmd('symbolic')), W('simplify', 'Simplificar', cmd('symbolic', 'simplify')), W('expand', 'Expandir', cmd('symbolic', 'expand')),
+          W('factor', 'Factorizar', cmd('symbolic', 'factor')), W('solve', 'Resolver para una variable: solve, x', cmd('symbolic', 'solve')), W('substitute', 'Sustituir: substitute, x=valor', cmd('symbolic', 'substitute')),
+          W('float', 'Valor numérico: float, decimales', cmd('symbolic', 'float')), W('parfrac', 'Fracciones parciales', cmd('symbolic', 'parfrac')), W('laplace', 'Transformada de Laplace: laplace, t, s', cmd('symbolic', 'laplace'))
+        ]
       },
       {
         label: 'Resolver', grid: [

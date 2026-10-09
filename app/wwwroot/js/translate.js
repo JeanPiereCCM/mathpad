@@ -33,12 +33,15 @@ const numLiteral = v => `(${v})`;
 
 // Nombre de variable: letras + subíndice literal (A_s). Calcpad no acepta comas ni puntos.
 export function subText(row) {
-  return row.items.map(a => a.k === 'ch' ? a.v : a.k === 'op' ? (a.v === ',' ? '‚' : '') : '').join('')
-    .replace(/\./g, '·');
+  // el motor solo acepta letras, dígitos, _ y ′ en los nombres: "s,min" y "s.min" -> s_min
+  return row.items.map(a => a.k === 'ch' ? a.v : a.k === 'op' ? (a.v === ',' ? '_' : '') : '').join('')
+    .replace(/\./g, '_');
 }
 
 export function tr(items, ctx) {
   const out = [];               // {o: true|false, s}
+  // nombres que se sustituyen (variables de rango al iterar, el vector que se está armando)
+  const resolve = l => (l.kind === 'id' && ctx.rename?.get(l.s)) || l.s;
   const lastOperand = () => out.length && out[out.length - 1].o ? out[out.length - 1] : null;
   let i = 0;
   while (i < items.length) {
@@ -74,6 +77,7 @@ export function tr(items, ctx) {
         const l = lastOperand();
         const e = tr(a.rows.e.items, ctx);
         if (!l) { pushOperand(out, `(${e})`, 'x'); break; }
+        if (l.kind === 'id' && ctx.rename?.has(l.s)) { l.s = `(${resolve(l)})`; l.kind = 'x'; }
         const kind = ctx.kinds?.get(l.s);
         const ei = a.rows.e.items;
         if (ei.length >= 2 && ei[0].k === 'op' && ei[0].v === '<' && ei[ei.length - 1].k === 'op' && ei[ei.length - 1].v === '>') {
@@ -92,7 +96,7 @@ export function tr(items, ctx) {
         const parts = splitTop(a.rows.i.items).map(p => tr(p, ctx));
         const off = ctx.origin === 0 ? ' + 1' : '';
         const idx = parts.map(p => off ? `${p}${off}` : p).join('; ');
-        if (l) { l.s = `${l.s}.(${idx})`; l.kind = 'x'; }
+        if (l) { l.s = `${resolve(l)}.(${idx})`; l.kind = 'x'; }
         break;
       }
       case 'paren': {
@@ -172,7 +176,7 @@ export function tr(items, ctx) {
   for (let k = 0; k < out.length; k++) {
     const t = out[k];
     if (k > 0 && t.o && out[k - 1].o) s += '*';
-    s += t.o ? t.s : (t.s === '..' ? '..' : ` ${t.s} `.replace(/^ - $/, '-'));
+    s += t.o ? resolve(t) : (t.s === '..' ? '..' : ` ${t.s} `.replace(/^ - $/, '-'));
   }
   return s.replace(/\s+/g, ' ').trim()
     .replace(/(^|[(;=*/^,]) ?- /g, '$1-');
@@ -225,7 +229,7 @@ function callExpr(name, args, ctx) {
   }
   if (name === 'root' && args.length === 2) {
     const [f, x] = args.map(p => tr(p, ctx));
-    return `$Root{${f} = 0 @ ${x} = ${x} - 1e3 : ${x} + 1e3}`;
+    return `$Root{${f} = 0 @ ${x} = ${x} - 1000 : ${x} + 1000}`;
   }
   const n = FN_MAP[name] ?? name;
   return `${n}(${args.map(p => tr(p, ctx)).join('; ')})`;
@@ -278,11 +282,70 @@ export function regionExpr(region, ctx) {
     const lhs = body.slice(0, defIdx);
     const rhs = body.slice(defIdx + 1);
     if (!lhs.length || !rhs.length) return null;
+    const last = lhs[lhs.length - 1];
+    if (last?.k === 'idx' && lhs.length > 1) {
+      const name = tr(lhs.slice(0, -1), ctx);
+      const expr = indexedDefinition(name, splitTop(last.rows.i.items), rhs, ctx);
+      ctx.seen?.add(name);
+      return { expr: `${name} = ${expr}${unit ? '|' + unit : ''}`, name, show: evalIdx >= 0, define: true };
+    }
     const lhsS = tr(lhs, ctx);
-    let rhsS = rangeExpr(rhs, ctx) ?? tr(rhs, ctx);
+    const range = rangeExpr(rhs, ctx);
+    if (range) ctx.ranges?.add(lhsS);
+    let rhsS = range ?? tr(rhs, ctx);
+    ctx.seen?.add(lhsS);
     return { expr: `${lhsS} = ${rhsS}${unit ? '|' + unit : ''}`, name: lhsS, show: evalIdx >= 0, define: true };
   }
   if (evalIdx >= 0 && body.length) return { expr: tr(body, ctx) + (unit ? '|' + unit : ''), show: true };
+  return null;
+}
+
+// Definición con índice (Mathcad): v[i := expr con una variable de rango i itera; con un índice fijo
+// cambia un elemento. El vector (o matriz) crece si hace falta, como en Mathcad.
+let idxSeq = 0;
+function indexedDefinition(name, idxParts, rhs, ctx) {
+  const o = ctx.origin === 0 ? ' + 1' : '';
+  const n = ++idxSeq;
+  const V = 'qV' + n;
+  const idxNames = idxParts.map(p => { const s = tr(p, { ...ctx, rename: null }); return ctx.ranges?.has(s) ? s : null; });
+  const rename = new Map([[name, V]]);
+  const loops = [];
+  idxParts.forEach((p, d) => {
+    const r = idxNames[d] ?? findRange(p, ctx);
+    if (r && !loops.some(l => l.r === r)) { const I = `qI${n}_${d}`, K = `qK${n}_${d}`; loops.push({ r, I, K }); rename.set(r, `${I}.(${K})`); }
+  });
+  const c2 = { ...ctx, rename };
+  const idx = idxParts.map(p => `${tr(p, c2)}${o}`);
+  const val = tr(rhs, c2);
+  const seen = ctx.seen?.has(name);
+  let init;
+  // tamaño: el índice evaluado en el máximo de cada variable de rango
+  const atMax = new Map([[name, name]]);
+  for (const l of loops) atMax.set(l.r, `max(${l.I})`);
+  const size = idxParts.map(p => `${tr(p, { ...ctx, rename: atMax })}${o}`);
+  if (idx.length === 1) init = seen ? `resize(${name}; max(len(${name}); ${size[0]}))` : `vector(${size[0]})`;
+  else init = seen ? `mresize(${name}; max(n_rows(${name}); ${size[0]}); max(n_cols(${name}); ${size[1]}))` : `matrix(${size[0]}; ${size[1]})`;
+  const stmts = loops.map(l => `${l.I} = ${l.r}`);
+  stmts.push(`${V} = ${init}`);
+  let inner = `${V}.(${idx.join('; ')}) ← ${val}`;
+  for (const l of loops.slice().reverse()) inner = `${l.K} = 1; $while{${l.K} ≤ len(${l.I}); ${inner}; ${l.K} ← ${l.K} + 1}`;
+  stmts.push(inner, V);
+  return `$block{${stmts.join('; ')}}`;
+}
+
+// i+1, 2*i…: la primera variable de rango que aparezca en el índice
+function findRange(items, ctx) {
+  let i = 0;
+  while (i < items.length) {
+    if (items[i].k !== 'ch') { i++; continue; }
+    let j = i;
+    while (j < items.length && items[j].k === 'ch') j++;
+    for (const t of tokenizeChars(items.slice(i, j))) {
+      const name = items.slice(i + t.s, i + t.e).map(x => x.v).join('');
+      if (t.type === 'id' && ctx.ranges?.has(name)) return name;
+    }
+    i = j;
+  }
   return null;
 }
 

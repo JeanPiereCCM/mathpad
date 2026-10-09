@@ -1,0 +1,62 @@
+[
+  {
+    "file": "membrete.mpad",
+    "title": "Hoja en blanco con membrete",
+    "description": "Título, proyecto, elemento, autor, revisor y fecha; el resto de la hoja libre.",
+    "category": "General"
+  },
+  {
+    "file": "memoria-calculo.mpad",
+    "title": "Memoria de cálculo",
+    "description": "Membrete y secciones de una memoria: objetivo, normas, materiales, cargas, análisis, diseño y conclusiones.",
+    "category": "General"
+  },
+  {
+    "file": "flexion-viga-e060.mpad",
+    "title": "Flexión en viga rectangular",
+    "description": "Acero requerido, mínimo y máximo (0.75 ρb), β1, refuerzo colocado y verificación φMn ≥ Mu.",
+    "category": "Concreto armado (E.060)"
+  },
+  {
+    "file": "cortante-viga-e060.mpad",
+    "title": "Cortante en viga",
+    "description": "Vc, Vs requerido y máximo, espaciamiento por resistencia, s máx y Av mín; verificación φVn ≥ Vu.",
+    "category": "Concreto armado (E.060)"
+  },
+  {
+    "file": "columna-compresion-e060.mpad",
+    "title": "Columna corta en compresión",
+    "description": "φPn máx = 0.80·φ·[0.85·f′c·(Ag − Ast) + fy·Ast], cuantía y área bruta necesaria.",
+    "category": "Concreto armado (E.060)"
+  },
+  {
+    "file": "longitud-desarrollo-e060.mpad",
+    "title": "Longitud de desarrollo y gancho",
+    "description": "ℓd de barra recta (Tabla 12.1, 8.2 y 6.6 en kgf/cm²) y ℓdg de gancho estándar.",
+    "category": "Concreto armado (E.060)"
+  },
+  {
+    "file": "zapata-aislada.mpad",
+    "title": "Zapata aislada",
+    "description": "Dimensiones por presión admisible con volados iguales, punzonamiento, cortante, flexión y acero.",
+    "category": "Cimentaciones"
+  },
+  {
+    "file": "cortante-basal-e030.mpad",
+    "title": "Fuerza cortante en la base",
+    "description": "V = Z·U·C·S/R·P con periodo T = hn/CT, factor C por tramos, C/R ≥ 0.11 y gráfico del espectro.",
+    "category": "Sismo (E.030)"
+  },
+  {
+    "file": "vibracion-1gdl.mpad",
+    "title": "Vibración libre de 1 GDL",
+    "description": "Masa, frecuencia y periodo naturales, respuesta amortiguada u(t) con gráfico y decremento logarítmico.",
+    "category": "Dinámica estructural"
+  },
+  {
+    "file": "conversion-unidades.mpad",
+    "title": "Conversión de unidades",
+    "description": "Esfuerzos, fuerzas, momentos, longitudes y pesos específicos entre kgf/cm², tf, MPa, kN y unidades inglesas.",
+    "category": "Utilidades"
+  }
+]
