@@ -122,6 +122,10 @@ sealed class MainForm : Form
                 "open" => Open(),
                 "save" => Save(data),
                 "export" => Export(data),
+                "saveBinary" => SaveBinary(data),
+                "listTemplates" => ListTemplates(),
+                "saveTemplate" => SaveTemplate(data),
+                "deleteTemplate" => DeleteTemplate(data),
                 "pdf" => await Pdf(data),
                 "print" => Print(),
                 "state" => State(data),
@@ -157,7 +161,7 @@ sealed class MainForm : Form
     {
         using var d = new OpenFileDialog
         {
-            Filter = "Hojas MathPad (*.mpad)|*.mpad|Mathcad Prime (*.mcdx)|*.mcdx|Todos los archivos|*.*"
+            Filter = "Hojas (*.mpad;*.mcdx;*.cpd)|*.mpad;*.mcdx;*.cpd|Hojas MathPad (*.mpad)|*.mpad|Mathcad Prime (*.mcdx)|*.mcdx|Calcpad (*.cpd)|*.cpd|Todos los archivos|*.*"
         };
         if (d.ShowDialog(this) != DialogResult.OK) return null;
         return ReadDocument(d.FileName).ToJsonString();
@@ -193,6 +197,50 @@ sealed class MainForm : Form
         if (d.ShowDialog(this) != DialogResult.OK) return null;
         File.WriteAllText(d.FileName, (string)data["content"], new UTF8Encoding(false));
         return JsonValue.Create(d.FileName).ToJsonString();
+    }
+
+    string SaveBinary(JsonNode data)
+    {
+        using var d = new SaveFileDialog
+        {
+            Filter = (string)data["filter"] ?? "Todos los archivos|*.*",
+            FileName = (string)data["suggested"],
+            AddExtension = true
+        };
+        if (d.ShowDialog(this) != DialogResult.OK) return null;
+        File.WriteAllBytes(d.FileName, Convert.FromBase64String((string)data["base64"]));
+        return JsonValue.Create(d.FileName).ToJsonString();
+    }
+
+    // Plantillas del usuario: Documentos\MathPad\Plantillas\*.mpad
+    static string TemplatesDir()
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MathPad", "Plantillas");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    static string ListTemplates()
+    {
+        var arr = new JsonArray();
+        foreach (var f in Directory.GetFiles(TemplatesDir(), "*.mpad").OrderBy(f => f))
+            arr.Add(new JsonObject { ["name"] = Path.GetFileNameWithoutExtension(f), ["content"] = File.ReadAllText(f, Encoding.UTF8) });
+        return arr.ToJsonString();
+    }
+
+    static string SaveTemplate(JsonNode data)
+    {
+        var name = string.Concat(((string)data["name"] ?? "Plantilla").Split(Path.GetInvalidFileNameChars()));
+        File.WriteAllText(Path.Combine(TemplatesDir(), name + ".mpad"), (string)data["content"], new UTF8Encoding(false));
+        return null;
+    }
+
+    static string DeleteTemplate(JsonNode data)
+    {
+        var name = string.Concat(((string)data["name"] ?? "").Split(Path.GetInvalidFileNameChars()));
+        var f = Path.Combine(TemplatesDir(), name + ".mpad");
+        if (File.Exists(f)) File.Delete(f);
+        return null;
     }
 
     async Task<string> Pdf(JsonNode data)

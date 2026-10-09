@@ -49,6 +49,14 @@ static class DevServer
             Write(ctx, Encoding.UTF8.GetBytes(McdxReader.Read(ms).ToJsonString()), "application/json");
             return;
         }
+        if (path == "/api/save" && ctx.Request.HttpMethod == "POST")
+        {
+            // solo desarrollo: guarda el cuerpo en la ruta indicada (para probar exportaciones)
+            var target = ctx.Request.QueryString["path"];
+            using (var f = File.Create(target)) ctx.Request.InputStream.CopyTo(f);
+            Write(ctx, Encoding.UTF8.GetBytes("ok"), "text/plain");
+            return;
+        }
         if (path == "/") path = "/index.html";
         var file = Path.GetFullPath(Path.Combine(root, Uri.UnescapeDataString(path.TrimStart('/'))));
         if (!file.StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) || !File.Exists(file))

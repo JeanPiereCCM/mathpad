@@ -348,11 +348,14 @@ function openFileMenu() {
   };
   m.replaceChildren(
     it('new', 'Nuevo', 'Ctrl+N', () => newDoc()),
+    it('new', 'Nuevo desde plantilla…', '', () => confirmDiscard().then(ok => ok && import('./templates.js').then(m => m.openTemplateGallery(api)))),
     it('open', 'Abrir…', 'Ctrl+O', () => openDoc()),
     it('save', 'Guardar', 'Ctrl+S', () => saveDoc()),
     it('save', 'Guardar como…', 'Ctrl+Shift+S', () => saveDoc(true)),
     document.createElement('hr'),
-    it('mcdx', 'Abrir hoja de Mathcad Prime (.mcdx)…', '', () => openDoc()),
+    it('save', 'Guardar como plantilla…', '', () => import('./templates.js').then(m => m.saveAsTemplate(api))),
+    it('mcdx', 'Abrir hoja de Mathcad Prime (.mcdx) o Calcpad (.cpd)…', '', () => openDoc()),
+    it('mcdx', 'Exportar a Mathcad Prime (.mcdx)…', '', () => import('./mcdxExport.js').then(async m => saveBinary(await m.exportMcdx(sheet), ui.title() + '.mcdx', 'Mathcad Prime (*.mcdx)|*.mcdx')).catch(e => alertDialog('No se pudo exportar: ' + e.message))),
     it('pdf', 'Exportar PDF…', '', () => exportPdf()),
     it('export', 'Exportar a Calcpad (.cpd)…', '', () => exportCpd()),
     it('print', 'Imprimir…', 'Ctrl+P', () => printDoc()),
@@ -377,6 +380,15 @@ async function newDoc() {
 }
 
 function loadFile(f) {
+  if (/\.cpd$/i.test(f.name || '')) {
+    return import('./cpdImport.js').then(m => {
+      sheet.load(m.importCpd(f.content));
+      doc.path = null;
+      doc.name = f.name.replace(/\.cpd$/i, '') + '.mpad';
+      sheet.setDirty(true);
+      updateTitle();
+    }).catch(e => alertDialog('No se pudo importar: ' + e.message));
+  }
   if (f.mcdx) {
     const json = importMcdx(f.mcdx, f.parts || {});
     sheet.load(json);
@@ -442,6 +454,36 @@ async function saveDoc(saveAs = false) {
   updateTitle();
   return true;
 }
+
+// Guarda bytes (Uint8Array) con el diálogo del programa, o como descarga en el navegador.
+async function saveBinary(bytes, suggested, filter) {
+  if (host) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return call('saveBinary', { base64: btoa(bin), suggested, filter });
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes]));
+  a.download = suggested;
+  a.click();
+  return suggested;
+}
+
+// API para los módulos que se cargan aparte (plantillas, exportar, importar…).
+const api = {
+  get sheet() { return sheet; },
+  host: !!host,
+  call: (cmd, data) => host ? call(cmd, data) : Promise.reject(new Error('Solo en el programa de escritorio')),
+  saveBinary, openModal, alertDialog, toast, escapeHtml,
+  loadDoc(json, name) {
+    sheet.load(json);
+    doc.path = null;
+    doc.name = name || 'Sin título';
+    sheet.setDirty(!!name);
+    updateTitle();
+  }
+};
+window.mathpad = api;
 
 async function exportCpd() {
   const content = sheet.toCalcpad();
