@@ -270,3 +270,10 @@ math.mp mo.symarrow { color: #1f2328; }
 .p3lab { color: #6b7280; }
 .p3kind { border: 1px solid #c7ccd3; background: #fff; border-radius: 3px; font: 11px "Segoe UI"; padding: 1px 6px; margin-left: auto; }
 .region.plot3d:not(.editing):not(.sel) .pf.empty, .region.plot3d:not(.editing):not(.sel) .p3kind { visibility: hidden; }
+
+.arealock { position: absolute; left: 0; top: -9px; transform: translateX(calc(100% + 190px)); height: 18px; padding: 0 5px; border: 1px solid #9fb3d1;
+  border-radius: 9px; background: #f4f7fc; font-size: 10px; line-height: 1; }
+.arealock.on { background: #fff4d6; border-color: #d6b25e; }
+@media print { .arealock { display: none; } }
+.areabar { position: absolute; left: 0; top: -9px; display: flex; gap: 4px; }
+.areabar .areatoggle, .areabar .arealock { position: static; transform: none; }

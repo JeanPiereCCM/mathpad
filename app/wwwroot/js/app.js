@@ -52,6 +52,7 @@ const ui = {
   },
   onSettings: () => syncPanels(),
   matrixDialog: () => matrixDialog(),
+  toast: t => toast(t),
   title: () => doc.name.replace(/\.(mpad|mcdx)$/i, '')
 };
 

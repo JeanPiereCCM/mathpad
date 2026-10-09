@@ -136,7 +136,7 @@ export class Sheet {
     if (r.type === 'solve') return { ...base, f: Object.fromEntries(SOLVE_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'plot3d') return { ...base, w: r.w, h: r.h, pf3: r.pf3, f: Object.fromEntries(P3_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
-    if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed };
+    if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed, ...(r.locked ? { locked: true } : {}) };
     if (r.type === 'table') return { ...base, cols: r.cols };
     return base;
   }
@@ -149,7 +149,7 @@ export class Sheet {
     if (r.type === 'plot3d') { r.w = j.w || 340; r.h = j.h || 260; r.pf3 = j.pf3 || { kind: 'surface' }; r.f = Object.fromEntries(P3_FIELDS.map(k => [k, rowFromJSON(j.f?.[k])])); }
     if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
-    if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; }
+    if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; r.locked = !!j.locked; }
     if (r.type === 'table') r.cols = j.cols?.length ? JSON.parse(JSON.stringify(j.cols)) : newTableData();
     return r;
   }
@@ -348,6 +348,19 @@ export class Sheet {
     return top ? top.y + (r.y - top.y) * 1e-6 : r.y;
   }
 
+  // Áreas bloqueadas: lo que está dentro no se edita, ni se mueve, ni se borra.
+  isLocked(r) {
+    if (r.type === 'area' && r.locked) return true;
+    for (let a = this.areaOf(r); a; a = this.areaOf(a)) if (a.locked) return true;
+    return false;
+  }
+
+  toggleLock(a) {
+    a.locked = !a.locked;
+    this.renderArea(a);
+    this.commit();
+  }
+
   inArea(r, area) {
     for (let a = this.areaOf(r); a; a = this.areaOf(a)) if (a === area) return true;
     return false;
@@ -388,7 +401,17 @@ export class Sheet {
     b.title = a.collapsed ? 'Expandir el área' : 'Contraer el área';
     b.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
     b.addEventListener('click', () => this.toggleArea(a));
-    a.el.append(b);
+    const bar = document.createElement('div');
+    bar.className = 'areabar';
+    bar.append(b);
+    a.el.append(bar);
+    const lk = document.createElement('button');
+    lk.className = 'arealock' + (a.locked ? ' on' : '');
+    lk.textContent = a.locked ? '🔒' : '🔓';
+    lk.title = a.locked ? 'Área bloqueada: clic para desbloquear' : 'Bloquear el área (no se podrá editar, mover ni borrar)';
+    lk.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
+    lk.addEventListener('click', () => this.toggleLock(a));
+    bar.append(lk);
     a.el.style.width = PAGE.cw + 'px';
     a.el.style.height = a.collapsed ? '0' : a.h + 'px';
     a.el.classList.toggle('open', !a.collapsed);
@@ -939,6 +962,7 @@ export class Sheet {
   // ---------- edición ----------
   startEditing(r, point) {
     if (this.editing?.region === r) return;
+    if (this.isLocked(r)) { this.ui.toast?.('Esta región está en un área bloqueada (🔒). Desbloquéela para editarla.'); return; }
     this.finishEditing();
     this.selected.clear();
     this.refreshSelection();
@@ -1100,7 +1124,7 @@ export class Sheet {
 
   deleteSelected() {
     if (!this.selected.size) return;
-    for (const r of [...this.selected]) this.removeRegion(r);
+    for (const r of [...this.selected]) if (!this.isLocked(r)) this.removeRegion(r);
     this.selected.clear();
     this.commit();
     this.refreshSelection();
@@ -1365,6 +1389,8 @@ export class Sheet {
   }
 
   dragRegions(e, group, start, onClick) {
+    group = group.filter(r => !this.isLocked(r));
+    if (!group.length) return onClick?.();
     const orig = group.map(r => ({ r, x: r.x, y: r.y, s: this.toScreen(r.x, r.y) }));
     let moved = false;
     const move = ev => {
