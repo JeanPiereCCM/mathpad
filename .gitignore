@@ -5,3 +5,7 @@ obj/
 .vs/
 dist/
 app/wwwroot/_list.json
+app/wwwroot/_compat.js
+app/wwwroot/_engine_tests.*
+app/wwwroot/_results.json
+__pycache__/

@@ -874,7 +874,15 @@ export async function exportMcdx(sheet, opts = {}) {
       for (const [j, c] of cols.entries()) {
         const [base, ...subp] = c.name.trim().split('_');
         const name = [...[...base].map(ch), ...(subp.length ? [box('sub', { s: [...subp.join(',')].map(ch) })] : [])];
-        const vals = c.vals.map(v => String(v).trim()).filter(Boolean);
+        // celdas con fórmula (=…): va el valor calculado; vacías intermedias: 0 (para no desalinear filas)
+        const n = Math.max(...cols.map(x => { let k = x.vals.length; while (k && !String(x.vals[k - 1]).trim()) k--; return k; }));
+        const vals = Array.from({ length: n }, (_, i) => {
+          const v = String(c.vals[i] ?? '').trim();
+          if (!v) return '0';
+          if (!v.startsWith('=')) return v;
+          const re = sheet.results?.get(`${r.id}:f${i}_${r.cols.indexOf(c)}`)?.re?.[0];
+          return Number.isFinite(re) ? String(+re.toPrecision(12)) : '0';
+        });
         const mat = matrix(vals.length, 1, vals.map(v => newRow(atomsFromText(v))));
         const items = [...name, { k: 'op', v: ':=' }, mat, ...(c.unit?.trim() ? atomsFromText(c.unit.trim()) : [])];
         try {
