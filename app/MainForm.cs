@@ -134,6 +134,9 @@ sealed class MainForm : Form
                 "state" => State(data),
                 "close" => CloseNow(),
                 "openUrl" => OpenUrl(data),
+                "pickExcel" => PickExcel(),
+                "readExcel" => ExcelIO.Read((string)data).ToJsonString(),
+                "writeExcel" => WriteExcel(data),
                 _ => throw new InvalidOperationException("Comando desconocido: " + cmd)
             };
             Reply(id, true, result);
@@ -242,6 +245,22 @@ sealed class MainForm : Form
         if (!File.Exists(path)) throw new FileNotFoundException("El archivo ya no existe: " + path);
         AddRecent(path);
         return ReadDocument(path).ToJsonString();
+    }
+
+    // Tablas: importar / vincular / exportar libros de Excel (ExcelIO.cs)
+    string PickExcel()
+    {
+        using var d = new OpenFileDialog { Filter = "Libros de Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm|Todos los archivos|*.*" };
+        if (d.ShowDialog(this) != DialogResult.OK) return null;
+        return ExcelIO.Read(d.FileName).ToJsonString();
+    }
+
+    string WriteExcel(JsonNode data)
+    {
+        using var d = new SaveFileDialog { Filter = "Libro de Excel (*.xlsx)|*.xlsx", FileName = (string)data["suggested"] ?? "tabla.xlsx", AddExtension = true };
+        if (d.ShowDialog(this) != DialogResult.OK) return null;
+        ExcelIO.Write(d.FileName, data["rows"] as JsonArray ?? []);
+        return JsonValue.Create(d.FileName).ToJsonString();
     }
 
     string SaveBinary(JsonNode data)

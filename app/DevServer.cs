@@ -49,6 +49,19 @@ static class DevServer
             Write(ctx, Encoding.UTF8.GetBytes(McdxReader.Read(ms).ToJsonString()), "application/json");
             return;
         }
+        if (path == "/api/excel")
+        {
+            // solo desarrollo: lee (GET) o escribe (POST, filas en JSON) un libro .xlsx para probar las tablas
+            var xl = ctx.Request.QueryString["path"];
+            if (ctx.Request.HttpMethod == "POST")
+            {
+                using var r = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                ExcelIO.Write(xl, System.Text.Json.Nodes.JsonNode.Parse(r.ReadToEnd()) as System.Text.Json.Nodes.JsonArray ?? []);
+                Write(ctx, Encoding.UTF8.GetBytes("ok"), "text/plain");
+            }
+            else Write(ctx, Encoding.UTF8.GetBytes(ExcelIO.Read(xl).ToJsonString()), "application/json");
+            return;
+        }
         if (path == "/api/save" && ctx.Request.HttpMethod == "POST")
         {
             // solo desarrollo: guarda el cuerpo en la ruta indicada (para probar exportaciones)

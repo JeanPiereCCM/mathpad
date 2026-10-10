@@ -326,3 +326,38 @@ math.mp mo.symarrow { color: #1f2328; }
 @media print { .arealock { display: none; } }
 .areabar { position: absolute; left: 0; top: -9px; display: flex; gap: 4px; }
 .areabar .areatoggle, .areabar .arealock { position: static; transform: none; }
+
+/* ---------- tablas con cálculo (tables.js) ---------- */
+.region.table { padding: 3px 5px; }
+.tblwrap { position: relative; outline: none; }
+.tblname { font: 14px "Cambria Math", Cambria, serif; color: var(--variable-color, #000); padding: 0 0 2px 2px; display: flex; align-items: center; gap: 8px; }
+.tblname .defop { color: #333; }
+.tblname.err { color: var(--err); }
+.tblname input.tname { font: inherit; font-style: italic; width: 130px; border: 0; border-bottom: 1px dashed #b9c3d0; outline: none; background: transparent; padding: 0 2px; }
+.tblname input.tname:focus { border-bottom-color: var(--accent); }
+.tblname .tlink { font: 11px "Segoe UI", sans-serif; color: #4b5563; background: #eef3fa; border-radius: 8px; padding: 0 6px; }
+.tblname .tlink.err { color: var(--err); background: #fff4f4; }
+.mptable th.corner { min-width: 0; background: #e3e9f2; }
+.mptable th.rowno { min-width: 0; width: 1px; padding: 1px 5px; color: #6b7280; font: 11px "Segoe UI", sans-serif; background: #f3f5f8; }
+.mptable th[data-j] { position: relative; }
+.mptable th .hunit { color: var(--unit-color, #00008b); font-size: .9em; }
+.mptable th .grip { position: absolute; right: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 1; }
+.mptable td.txt { text-align: left; color: #333; }
+.mptable td.fx { background: #fbfdf7; }
+.mptable td.fx math.mp { font-size: 14px; }
+.mptable td.err { background: #fff4f4; color: var(--err); }
+.mptable td .ph { color: #7a8aa5; }
+.mptable tr.total td { border-top: 2px solid #8a97a8; background: #f6f8fb; }
+.mptable.editing td.sel, .mptable.editing th.sel { background: rgba(31,95,174,.12); }
+.mptable.editing td.cur, .mptable.editing th.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mptable.editing td.fillto { background: rgba(31,95,174,.22); }
+.mptable.editing tr:last-child:not(.total) td { color: #9aa3ad; }
+.mptable.editing td.editcell { padding: 0; }
+.mptable input.cellinput { border: 0; padding: 1px 6px; font: inherit; text-align: left; background: #fffbe6; outline: 2px solid var(--accent); outline-offset: -2px; min-width: 60px; }
+.fillh { position: absolute; width: 7px; height: 7px; background: var(--accent); border: 1px solid #fff; cursor: crosshair; z-index: 2; }
+.region.disabled .mptable { opacity: .6; }
+.tblmenu { position: fixed; z-index: 50; min-width: 210px; background: #fff; border: 1px solid #c7ccd3; border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 4px 0; font: 12.5px "Segoe UI", sans-serif; }
+.tblmenu .mi { padding: 4px 14px; cursor: default; white-space: nowrap; }
+.tblmenu .mi:hover { background: #eef3fa; }
+.tblmenu .sep { border-top: 1px solid #e3e6ea; margin: 3px 0; }
+@media print { .fillh, .mptable .grip, .tblname input.tname { display: none; } .mptable.editing tr:last-child:not(.total) td { color: inherit; } }

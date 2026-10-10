@@ -8,7 +8,7 @@ import { drawPlot } from './plot.js';
 import { makeControl, openControl } from './controls.js';
 import { evaluateSymbolic, toCas } from './cas.js';
 import { drawPlot3D } from './plot3d.js';
-import { newTableData, renderTable, readTable, tableItems, tableNames, addColumn, removeColumn } from './tables.js';
+import { newTableData, renderTable, tableItems, tableNames, addColumn, removeColumn, TableEditor, refreshLinkedTables } from './tables.js';
 import { spanishError } from './i18n.js';
 import { pageMetrics, applyStyles, fillFields, setPrintPageSize, DEFAULT_PAGE, DEFAULT_STYLES, DEFAULT_HEADER, DEFAULT_FOOTER, mergeStyles } from './docstyle.js';
 
@@ -137,7 +137,7 @@ export class Sheet {
     if (r.type === 'plot3d') return { ...base, w: r.w, h: r.h, pf3: r.pf3, f: Object.fromEntries(P3_FIELDS.map(k => [k, rowToJSON(r.f[k])])) };
     if (r.type === 'image') return { ...base, w: r.w, h: r.h, src: r.src };
     if (r.type === 'area') return { ...base, h: r.h, collapsed: !!r.collapsed, ...(r.locked ? { locked: true } : {}) };
-    if (r.type === 'table') return { ...base, cols: r.cols };
+    if (r.type === 'table') return { ...base, cols: r.cols, ...(r.name ? { name: r.name } : {}), ...(r.link ? { link: { path: r.link.path, sheet: r.link.sheet, range: r.link.range, headers: r.link.headers } } : {}) };
     return base;
   }
 
@@ -150,7 +150,7 @@ export class Sheet {
     if (r.type === 'solve') r.f = Object.fromEntries(SOLVE_FIELDS.map(k => [k, j.f?.[k] ? rowFromJSON(j.f[k]) : newRow([program([newRow()])])]));
     if (r.type === 'image') { r.w = j.w; r.h = j.h; r.src = j.src; }
     if (r.type === 'area') { r.h = j.h || 40; r.collapsed = !!j.collapsed; r.locked = !!j.locked; }
-    if (r.type === 'table') r.cols = j.cols?.length ? JSON.parse(JSON.stringify(j.cols)) : newTableData();
+    if (r.type === 'table') { r.cols = j.cols?.length ? JSON.parse(JSON.stringify(j.cols)) : newTableData(); r.name = j.name || ''; if (j.link?.path) r.link = { ...j.link }; }
     return r;
   }
 
@@ -465,45 +465,21 @@ export class Sheet {
     return this.addRegion({ id: newId(), type: 'table', x, y, cols: newTableData() });
   }
 
+  // Tabla con cálculo (tables.js): en edición la maneja un TableEditor (celdas, teclado, portapapeles).
   renderTableRegion(r) {
-    const editing = this.editing?.table && this.editing.region === r;
-    r.el.replaceChildren(renderTable(r, editing, this.results));
+    const te = this.editing?.table && this.editing.region === r ? this.editing.ed : null;
+    r.el.replaceChildren(renderTable(r, te, this.results, { ...this.settings, ...r.fmt, styles: this.styles }));
     const err = [...this.results].some(([k, v]) => k.startsWith(r.id + ':') && !v.ok);
     r.el.classList.toggle('err', err);
+    r.el.classList.toggle('disabled', !!r.disabled);
     this.applyRegionStyle(r);
-    if (!editing) return;
-    for (const inp of r.el.querySelectorAll('input')) {
-      inp.addEventListener('input', () => {
-        readTable(r, r.el);
-        this.commit(r.id);
-        this.requestCalc(300);
-        // al escribir en la última fila aparece otra vacía
-        const i = +inp.dataset.i;
-        if (inp.dataset.kind === 'val' && i === Math.max(...r.cols.map(c => c.vals.length)) - 1 && inp.value) this.refocusTable(r, inp);
-      });
-      inp.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const j = +inp.dataset.j, kind = inp.dataset.kind, i = inp.dataset.i === undefined ? (kind === 'name' ? -2 : -1) : +inp.dataset.i;
-          const ni = i + (e.key === 'ArrowUp' ? -1 : 1);
-          const sel = ni === -2 ? `input[data-kind=name][data-j="${j}"]` : ni === -1 ? `input[data-kind=unit][data-j="${j}"]` : `input[data-kind=val][data-j="${j}"][data-i="${ni}"]`;
-          r.el.querySelector(sel)?.focus();
-        }
-      });
-    }
-  }
-
-  refocusTable(r, inp) {
-    const key = { kind: inp.dataset.kind, j: inp.dataset.j, i: inp.dataset.i, pos: inp.selectionStart };
-    this.renderTableRegion(r);
-    const el = r.el.querySelector(`input[data-kind=${key.kind}][data-j="${key.j}"]${key.i !== undefined ? `[data-i="${key.i}"]` : ''}`);
-    if (el) { el.focus(); el.setSelectionRange(key.pos, key.pos); }
+    te?.bind(r.el);
   }
 
   tableColumn(add) {
     const r = this.editing?.table ? this.editing.region : [...this.selected].find(x => x.type === 'table');
     if (!r) return false;
-    if (this.editing?.table) readTable(r, r.el);
+    if (this.editing?.table) this.editing.ed.finish();
     if (add) addColumn(r);
     else removeColumn(r, r.cols.length - 1);
     this.renderRegion(r);
@@ -999,11 +975,12 @@ export class Sheet {
       placeCaret(d, point);
       d.addEventListener('input', () => { r.html = d.innerHTML; this.commit(r.id); this.layout(); });
     } else if (r.type === 'table') {
-      this.editing = { region: r, table: true };
+      const ed = new TableEditor(this, r);
+      this.editing = { region: r, table: true, ed };
       r.el.classList.add('editing');
+      const cell = point ? document.elementFromPoint(point.x, point.y)?.closest?.('[data-j]') : null;
+      if (cell && cell.dataset.i !== 'sum') ed.cur = { i: +cell.dataset.i, j: +cell.dataset.j };
       this.renderTableRegion(r);
-      const target = point ? document.elementFromPoint(point.x, point.y) : null;
-      (target?.tagName === 'INPUT' ? target : r.el.querySelector('input[data-kind=val]'))?.focus();
     } else if (OWNER_TYPES.has(r.type)) {
       this.selected.add(r);
       this.refreshSelection();
@@ -1040,7 +1017,7 @@ export class Sheet {
     const r = ed.plot || ed.region;
     r.el?.classList.remove('editing');
     if (ed.table) {
-      readTable(r, r.el);
+      ed.ed.finish();
       this.renderTableRegion(r);
       this.commit();
       this.requestCalc();
@@ -1244,6 +1221,7 @@ export class Sheet {
 
   async recalc(pass = 0) {
     const seq = ++this.calcSeq || (this.calcSeq = 1);
+    if (this.regions.some(r => r.type === 'table' && r.link)) { await refreshLinkedTables(this); if (seq !== this.calcSeq) return; }
     this.defined = this.definedNames();
     const ctx = this.calcCtx();
     const ordered = this.regions.filter(r => r.type === 'math' || r.type === 'table' || OWNER_TYPES.has(r.type))
@@ -1558,6 +1536,7 @@ export class Sheet {
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
     if (this.editing?.table) {
+      // las teclas de la tabla las consume el TableEditor (tables.js); aquí solo llega lo que no usó
       if (k === 'Escape') { e.preventDefault(); this.finishEditing(); }
       return;
     }
