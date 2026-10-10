@@ -92,6 +92,7 @@ MATHPAD/
 - Trazas: symbol solo none/circle/triangle/plus/star; tipo solo `lines`.
 - Probar: `tools/mcdx_export_test.js` (consola) + `tools/mcdx_roundtrip.ps1` (Mathcad) + `tools/mcdx_compare.py`.
 - `else if` es palabra propia (gana la primera condición); varios `if` sueltos: gana el último (igual en Mathcad).
+- Teclado latinoamericano: `^` = AltGr+{ y WebView2 lo entrega como key '{' con Ctrl+Alt (no 'Dead'); se trata en `mathKey` antes que nada.
 - Gramo de Mathcad = `gm` (MathPad lo traduce `1g`); `g` es la gravedad.
 
 ## Limitaciones conocidas (pendientes)
