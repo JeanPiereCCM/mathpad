@@ -331,7 +331,8 @@ def run(folder, md=None):
 
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    md = sys.argv[sys.argv.index('--md') + 1] if '--md' in sys.argv else None
+    if md in args:
+        args.remove(md)
     folder = args[0] if args else os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Temp', 'mathpad_engine_tests')
-    md = sys.argv[sys.argv.index("--md") + 1] if "--md" in sys.argv else None
-    if md in args: args.remove(md)
     run(folder, md)
