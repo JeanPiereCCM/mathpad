@@ -16,6 +16,61 @@ function saveUserDefaults(s) {
   try { localStorage.setItem(DEFAULTS_KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 
+// ---------- sistemas de unidades de los resultados ----------
+// Valor = lo que recibe el motor: 'si', 'uscs', 'none' o 'fuerza-longitud' (kgf-cm, tf-m…).
+export const UNIT_SYSTEMS = [
+  ['si', 'SI (N, m, Pa)'], ['uscs', 'Inglés (USCS)'],
+  ['kgf-m', 'MKS (kgf, m)'], ['kgf-cm', 'kgf–cm'], ['tf-m', 'tf–m'],
+  ['kN-m', 'kN–m'], ['kN-mm', 'kN–mm'], ['kN-cm', 'kN–cm'],
+  ['kip-ft', 'kip–ft'], ['kip-in', 'kip–in'], ['lbf-in', 'lbf–in'],
+  ['none', 'Las de los datos']
+];
+const FORCES = ['N', 'kN', 'MN', 'kgf', 'tf', 'lbf', 'kip'];
+const LENGTHS = ['m', 'cm', 'mm', 'in', 'ft'];
+const isCustomSystem = v => !!v && /^[A-Za-z]+-[A-Za-z]+$/.test(v) && !UNIT_SYSTEMS.some(([k]) => k === v);
+
+export function systemLabel(v) {
+  const hit = UNIT_SYSTEMS.find(([k]) => k === v);
+  if (hit) return v === 'si' ? 'SI' : v === 'uscs' ? 'USCS' : v === 'none' ? 'Unidades de los datos' : hit[1];
+  return isCustomSystem(v) ? v.replace('-', '–') : 'SI';
+}
+
+function systemOptions(extra = '') {
+  return extra + UNIT_SYSTEMS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('') + '<option value="custom">Personalizado…</option>';
+}
+
+// Pone el valor en el desplegable; un sistema personalizado se añade como opción propia.
+function setSystemValue(sel, v) {
+  let own = sel.querySelector('option[data-own]');
+  if (isCustomSystem(v)) {
+    if (!own) { own = document.createElement('option'); own.dataset.own = '1'; sel.insertBefore(own, sel.querySelector('option[value=custom]')); }
+    own.value = v;
+    own.textContent = systemLabel(v) + ' (personalizado)';
+  } else own?.remove();
+  sel.value = v ?? '';
+  if (sel.value !== (v ?? '')) sel.value = 'si';
+}
+
+// Diálogo fuerza × longitud; resuelve 'F-L' o null si se cancela.
+function customSystemDialog(current) {
+  const [f0, l0] = isCustomSystem(current) ? current.split('-') : ['kgf', 'cm'];
+  const opt = (list, cur) => list.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v}</option>`).join('');
+  const html = `<h2>Sistema de unidades personalizado</h2>
+    <p style="color:#6b7280;margin-top:-6px">Los resultados se expresan en potencias de la fuerza, la longitud y el segundo (la masa sale como F·s²/L).</p>
+    <div class="row">Fuerza <select id="us-f">${opt(FORCES, f0)}</select> Longitud <select id="us-l">${opt(LENGTHS, l0)}</select></div>
+    <div class="actions"><button class="btn" data-a="no">Cancelar</button><button class="btn primary" data-a="ok">Aceptar</button></div>`;
+  return new Promise(res => H.api.openModal(html, (d, close) => {
+    d.querySelector('[data-a=no]').onclick = () => { close(); res(null); };
+    d.querySelector('[data-a=ok]').onclick = () => { const v = d.querySelector('#us-f').value + '-' + d.querySelector('#us-l').value; close(); res(v); };
+  }));
+}
+
+// Cambio en un desplegable de sistema: 'custom' abre el diálogo; apply(valor) recibe el elegido.
+function onSystemChange(sel, previous, apply) {
+  if (sel.value !== 'custom') return apply(sel.value);
+  customSystemDialog(previous).then(v => { if (v) apply(v); else setSystemValue(sel, previous); });
+}
+
 // Lista de fuentes: la del sistema (programa) o, en el servidor de desarrollo, las conocidas que estén instaladas.
 async function loadFonts() {
   let list = null;
@@ -105,6 +160,7 @@ export function buildTabs(h) {
             { t: 'field', html: 'Exponencial desde 10^ <input type="number" id="f-exp" min="1" max="15">' },
             { t: 'field', html: '<label><input type="checkbox" id="f-zeros"> Ceros finales</label>' },
             { t: 'field', html: 'Imaginario <select id="f-imag"><option>i</option><option>j</option></select>' },
+            { t: 'field', html: `Unidades del resultado <select id="f-units" title="Sistema en que se muestra el resultado de la región seleccionada (o de toda la hoja)">${systemOptions('<option value="">Las de la hoja</option>')}</select>` },
             { t: 'field', html: '<span id="f-scope" style="color:#6b7280">Se aplica a: toda la hoja</span>' }
           ]
         }
@@ -122,7 +178,7 @@ export function buildTabs(h) {
         },
         {
           label: 'Opciones de cálculo', grid: [
-            { t: 'field', html: 'Sistema de unidades <select id="c-units"><option value="si">SI</option><option value="uscs">Inglés (USCS)</option><option value="none">Las de los datos</option></select>' },
+            { t: 'field', html: `Sistema de unidades <select id="c-units" title="Sistema en que se muestran los resultados de toda la hoja">${systemOptions()}</select>` },
             { t: 'field', html: 'ORIGIN (primer índice) <select id="c-origin"><option value="0">0</option><option value="1">1</option></select>' },
             { t: 'field', html: 'Ángulos de sin, cos… <select id="c-deg"><option value="1">Radianes</option><option value="0">Grados</option></select>' }
           ]
@@ -167,13 +223,22 @@ export function bindPanels() {
   $('#f-exp').onchange = e => fmt({ expThreshold: Math.max(1, Math.min(15, +e.target.value || 3)) });
   $('#f-zeros').onchange = e => fmt({ trailingZeros: e.target.checked });
   $('#f-imag').onchange = e => fmt({ imag: e.target.value });
+  $('#f-units').onchange = e => {
+    const r = sheet().targets?.('math')[0];
+    const prev = r ? (r.fmt?.unitSystem || '') : sheet().settings.unitSystem;
+    onSystemChange(e.target, prev, v => {
+      if (!r) { if (v) sheet().setSettings({ unitSystem: v }); else syncPanels(); return; }
+      sheet().setRegionFormat({ unitSystem: v || null });
+      syncPanels();
+    });
+  };
 
   const calc = patch => sheet().setSettings(patch);
   $('#c-auto').onchange = e => calc({ autoCalc: e.target.checked });
   $('#c-complex').onchange = e => calc({ complex: e.target.checked });
   $('#c-origin').onchange = e => calc({ origin: +e.target.value });
   $('#c-deg').onchange = e => calc({ degrees: +e.target.value });
-  $('#c-units').onchange = e => calc({ unitSystem: e.target.value });
+  $('#c-units').onchange = e => onSystemChange(e.target, sheet().settings.unitSystem, v => calc({ unitSystem: v }));
 
   // formato matemático: región o estilo base de la hoja
   const mathStyle = (regionPatch, docPatch) => {
@@ -223,13 +288,14 @@ export function syncPanels() {
   $('#f-exp').value = f.expThreshold;
   $('#f-zeros').checked = !!f.trailingZeros;
   $('#f-imag').value = f.imag || 'i';
+  setSystemValue($('#f-units'), r ? (r.fmt?.unitSystem || '') : (s.unitSystem || 'si'));
   $('#f-scope').textContent = r ? 'Se aplica a: región seleccionada' : 'Se aplica a: toda la hoja';
   $('#c-auto').checked = s.autoCalc;
   $('#c-complex').checked = !!s.complex;
   $('#c-origin').value = String(s.origin);
   $('#c-deg').value = String(s.degrees);
-  $('#c-units').value = s.unitSystem || 'si';
-  $('#st-units').textContent = { si: 'SI', uscs: 'USCS', none: 'Unidades de los datos' }[s.unitSystem] || 'SI';
+  setSystemValue($('#c-units'), s.unitSystem || 'si');
+  $('#st-units').textContent = systemLabel(s.unitSystem || 'si');
   const st = mergeStyles(s.styles);
   const rs = r?.style || {};
   setFontValue($('#m-font'), rs.font || st.math.font);
@@ -353,7 +419,7 @@ export function optionsDialog() {
       <tr><td>Exponencial desde 10^</td><td><input type="number" id="o-exp" min="1" max="15" value="${cur.expThreshold}" style="width:60px"></td></tr>
       <tr><td>Ceros finales</td><td><input type="checkbox" id="o-zeros" ${cur.trailingZeros ? 'checked' : ''}></td></tr>
       <tr><th colspan="2">Cálculo</th></tr>
-      <tr><td>Sistema de unidades</td><td><select id="o-units">${opt('si', 'SI', cur.unitSystem)}${opt('uscs', 'Inglés (USCS)', cur.unitSystem)}${opt('none', 'Las de los datos', cur.unitSystem)}</select></td></tr>
+      <tr><td>Sistema de unidades</td><td><select id="o-units">${systemOptions()}</select></td></tr>
       <tr><td>ORIGIN</td><td><select id="o-origin">${opt(0, '0', cur.origin)}${opt(1, '1', cur.origin)}</select></td></tr>
       <tr><td>Ángulos</td><td><select id="o-deg">${opt(1, 'Radianes', cur.degrees)}${opt(0, 'Grados', cur.degrees)}</select></td></tr>
       <tr><td>Cálculo automático</td><td><input type="checkbox" id="o-auto" ${cur.autoCalc ? 'checked' : ''}></td></tr>
@@ -373,6 +439,8 @@ export function optionsDialog() {
     const q = id => d.querySelector(id);
     fillFonts(q('#o-mfont'), cur.styles.math.font);
     fillFonts(q('#o-tfont'), cur.styles.text.font);
+    setSystemValue(q('#o-units'), cur.unitSystem || 'si');
+    q('#o-units').onchange = e => onSystemChange(e.target, cur.unitSystem, v => setSystemValue(e.target, v));
     const read = () => ({
       notation: q('#o-not').value, decimals: +q('#o-dec').value, expThreshold: +q('#o-exp').value, trailingZeros: q('#o-zeros').checked,
       unitSystem: q('#o-units').value, origin: +q('#o-origin').value, degrees: +q('#o-deg').value, autoCalc: q('#o-auto').checked,

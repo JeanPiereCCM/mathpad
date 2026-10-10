@@ -1152,9 +1152,33 @@ namespace Calcpad.Core
             static string Pow(string n, float p) =>
                 p == 1f ? n : n + "^" + p.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+            float M = P(0), L = P(1), T = P(2);
+            var num = new List<string>();
+            var den = new List<string>();
+            void Add(string n, float p)
+            {
+                if (p > 0) num.Add(Pow(n, p));
+                else if (p < 0) den.Add(Pow(n, -p));
+            }
+            string Join()
+            {
+                var s = num.Count == 0 ? "1" : string.Join("*", num);
+                if (den.Count == 1) s += "/" + den[0];
+                else if (den.Count > 1) s += "/(" + string.Join("*", den) + ")";
+                return s;
+            }
+            // Sistema fuerza–longitud de ingeniería ("kgf-cm", "tf-m", "F=kN;L=mm"…):
+            // todo en potencias de F, L y s, con la masa sustituida por F·s²/L.
+            if (TryParseForceLength(system, out var fName, out var lName))
+            {
+                Add(fName, M);
+                Add(lName, L - M);
+                Add("s", T + 2f * M);
+                return Join();
+            }
+
             var us = system == "uscs";
             string len = us ? "ft" : "m", mass = us ? "lb" : "kg", force = us ? "lbf" : "N";
-            float M = P(0), L = P(1), T = P(2);
             if (M == 1f && T == -2f)
             {
                 if (L == -1f) return us ? "psi" : "Pa";
@@ -1166,20 +1190,57 @@ namespace Calcpad.Core
             if (M == 1f && L == 2f && T == -3f)
                 return us ? "hp" : "W";
 
-            var num = new List<string>();
-            var den = new List<string>();
-            void Add(string n, float p)
-            {
-                if (p > 0) num.Add(Pow(n, p));
-                else if (p < 0) den.Add(Pow(n, -p));
-            }
             Add(mass, M);
             Add(len, L);
             Add("s", T);
-            var s = num.Count == 0 ? "1" : string.Join("*", num);
-            if (den.Count == 1) s += "/" + den[0];
-            else if (den.Count > 1) s += "/(" + string.Join("*", den) + ")";
-            return s;
+            return Join();
+        }
+
+        // "kgf-cm", "tf-m", "kip-ft"… o "F=kgf;L=cm": fuerza y longitud de un sistema de ingeniería.
+        // Solo acepta unidades que existan y sean de fuerza y de longitud.
+        internal static bool TryParseForceLength(string system, out string force, out string len)
+        {
+            force = len = null;
+            if (string.IsNullOrEmpty(system) || system == "si" || system == "uscs")
+                return false;
+
+            string f = null, l = null;
+            if (system.Contains('='))
+            {
+                foreach (var part in system.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=', 2);
+                    if (kv.Length != 2) continue;
+                    var key = kv[0].Trim().ToUpperInvariant();
+                    if (key == "F") f = kv[1].Trim();
+                    else if (key == "L") l = kv[1].Trim();
+                }
+            }
+            else
+            {
+                var k = system.IndexOf('-');
+                if (k <= 0) return false;
+                f = system[..k].Trim();
+                l = system[(k + 1)..].Trim();
+            }
+            if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(l) ||
+                !TryGet(f, false, out var fu) || !TryGet(l, false, out var lu))
+                return false;
+
+            if (!fu.IsMechanical(1f, 1f, -2f) || !lu.IsMechanical(0f, 1f, 0f))
+                return false;
+
+            force = f;
+            len = l;
+            return true;
+        }
+
+        private bool IsMechanical(float m, float l, float t)
+        {
+            for (int i = 3; i < Length; ++i)
+                if (_powers[i] != 0f) return false;
+            float P(int i) => i < Length ? _powers[i] : 0f;
+            return P(0) == m && P(1) == l && P(2) == t;
         }
 
         internal static Unit GetForceUnit(Unit u)

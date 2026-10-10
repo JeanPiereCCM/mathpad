@@ -31,6 +31,11 @@ MATHPAD/
 - `MathParser.Input.AddSolver`: try/finally (un error en `$block` dejaba el parser trabado).
 - `RealValue` `+`, `-`, `CompareTo`: un 0 sin unidades es compatible con cualquier unidad.
 - `Unit.SiText()`: forma SI de una unidad (N, Pa, N*m…) para mostrar resultados como Mathcad.
+- `Unit.SystemText(system)`: `"si"`, `"uscs"` o un sistema fuerza–longitud `"kgf-cm"`, `"tf-m"`, `"kN-mm"`…
+  (también `"F=kgf;L=cm"`): el resultado sale en potencias de F, L y s, con la masa como F·s²/L
+  (√(kgf/cm²) → kgf^0.5/cm; kg/m³ → kgf·s²/m⁴). Ángulos, temperaturas y adimensionales se dejan.
+  La lista de presets y el diálogo «Personalizado…» están en `panels.js` (`UNIT_SYSTEMS`); el valor viaja
+  tal cual en `settings.unitSystem` / `r.fmt.unitSystem` (`'none'` = unidades de los datos).
 - `Visual/VisualEvaluator.cs`: todo lo nuevo de la hoja visual.
 
 ## Compilar y probar (sin ventanas)
