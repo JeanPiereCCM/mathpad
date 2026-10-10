@@ -3,6 +3,7 @@ import { Sheet, PAGE } from './sheet.js';
 import { importMcdx } from './mcdx.js';
 import { buildTabs, bindPanels, syncPanels, optionsDialog, findDialog, propertiesDialog, loadUserDefaults } from './panels.js';
 import { toggleGallery, closeGallery } from './gallery.js';
+import { tableRibbonItems } from './tables.js';
 
 // ---------- puente con el programa (WebView2) o con el servidor de desarrollo ----------
 const host = window.chrome?.webview;
@@ -199,6 +200,7 @@ const TABS = [
       { label: 'Insertar', items: [B('matrix', 'Matriz', () => matrixDialog(), 'Insertar matriz o vector (Ctrl+M)'), B('table', 'Tabla', cmd('table'), 'Tabla de datos: cada columna (nombre, unidad, valores) define un vector')] },
       {
         label: 'Tabla', grid: [
+          ...tableRibbonItems(),
           { t: 'smt', label: 'Agregar columna', title: 'A la tabla que se edita o está seleccionada', action: () => sheet.command('tableCol', true) || toast('Haga clic en una tabla.') },
           { t: 'smt', label: 'Quitar columna', title: 'Quita la última columna', action: () => sheet.command('tableCol', false) || toast('Haga clic en una tabla.') }
         ]
