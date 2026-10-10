@@ -1633,6 +1633,8 @@ export class Sheet {
     const alt = e.altKey;
     const printable = k.length === 1 && (!ctrl || alt);
     const consume = () => e.preventDefault();
+    // AltGr+{ (teclado latinoamericano) es ^: WebView2 lo reporta como '{' con Ctrl+Alt, no como tecla muerta
+    if (ctrl && alt && (e.code === 'Quote' || k === '{')) { consume(); return ed.wrap('sup'); }
 
     if (ctrl && !alt && k === 'Enter') { consume(); return ed.matrixOp(e.shiftKey ? 'addCol' : 'addRow') || this.finishEditing(true); }
     if (ctrl && !alt && k.startsWith('Arrow')) { consume(); return this.nudge([this.editing.plot || this.editing.region], k, e.shiftKey); }
