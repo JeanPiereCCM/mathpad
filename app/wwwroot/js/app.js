@@ -2,6 +2,7 @@
 import { Sheet, PAGE } from './sheet.js';
 import { importMcdx } from './mcdx.js';
 import { buildTabs, bindPanels, syncPanels, optionsDialog, findDialog, propertiesDialog, loadUserDefaults } from './panels.js';
+import { toggleGallery, closeGallery } from './gallery.js';
 
 // ---------- puente con el programa (WebView2) o con el servidor de desarrollo ----------
 const host = window.chrome?.webview;
@@ -116,17 +117,30 @@ const W = (label, title, action) => ({ t: 'smt', label: `<span class="kwb">${lab
 const B = (icon, label, action, title) => ({ t: 'big', icon, label, action, title });
 const cmd = (...a) => () => sheet.command(...a);
 
-const GREEK_LIST = 'αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ'.split('');
+// Catálogos de las galerías desplegables (gallery.js)
+const GREEK_NAMES = ['alfa', 'beta', 'gamma', 'delta', 'épsilon', 'dseta', 'eta', 'theta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'ómicron', 'pi', 'rho', 'sigma', 'tau', 'ípsilon', 'phi', 'chi', 'psi', 'omega'];
+const greekItems = letters => letters.split('').map((c, i) => ({ value: c, title: GREEK_NAMES[i], keys: GREEK_NAMES[i] }));
+const GREEK = [
+  { name: 'Minúsculas', items: greekItems('αβγδεζηθικλμνξοπρστυφχψω') },
+  { name: 'Mayúsculas', items: greekItems('ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ') }
+];
 const UNITS = {
   'Longitud': ['m', 'cm', 'mm', 'km', 'in', 'ft'],
-  'Área y volumen': ['m^2', 'cm^2', 'mm^2', 'm^3', 'cm^3', 'L'],
+  'Área y volumen': ['m^2', 'cm^2', 'mm^2', 'in^2', 'm^3', 'cm^3', 'L'],
   'Fuerza': ['N', 'kN', 'MN', 'kgf', 'tf', 'lbf', 'kip'],
   'Presión': ['Pa', 'kPa', 'MPa', 'GPa', 'kgf/cm^2', 'tf/m^2', 'psi', 'ksi'],
-  'Momento': ['kN·m', 'tf·m', 'kgf·cm', 'N·mm'],
-  'Carga distribuida': ['kN/m', 'tf/m', 'kgf/m', 'kN/m^2', 'kgf/m^2'],
-  'Masa y peso': ['kg', 'g', 't', 'kN/m^3', 'tf/m^3', 'kgf/m^3'],
-  'Tiempo, frecuencia, ángulo': ['s', 'min', 'h', 'Hz', 'rad', 'deg']
+  'Momento': ['kN·m', 'tf·m', 'kgf·m', 'kgf·cm', 'N·mm', 'kip·ft'],
+  'Carga': ['kN/m', 'tf/m', 'kgf/m', 'kN/m^2', 'tf/m^2', 'kgf/m^2', 'kN/m^3', 'tf/m^3', 'kgf/m^3'],
+  'Masa': ['kg', 'g', 't', 'lb'],
+  'Tiempo y ángulo': ['s', 'min', 'h', 'Hz', 'rad', 'deg'],
+  'Energía y potencia': ['J', 'kJ', 'MJ', 'W', 'kW', 'kW·h', 'hp']
 };
+const UNIT_CATS = Object.entries(UNITS).map(([name, us]) => ({ name, items: us.map(u => ({ value: u, label: u.replace(/\^2/g, '²').replace(/\^3/g, '³'), title: u })) }));
+const greekGallery = b => toggleGallery(b, { id: 'greek', cols: 12, categories: GREEK, onPick: it => sheet.command('char', it.value), placeholder: 'Nombre o letra…' });
+const unitsGallery = b => toggleGallery(b, { id: 'units', cols: 6, categories: UNIT_CATS, onPick: it => insertUnitText(it.value), placeholder: 'Unidad…' });
+const functionsGallery = b => toggleGallery(b, { id: 'funcs', layout: 'list', placeholder: 'Nombre o descripción…',
+  categories: Object.entries(FUNCS).map(([name, fs]) => ({ name, items: fs.map(([n, a, desc]) => ({ value: n, label: `${n}(${a})`, desc, n: a.split(',').length })) })),
+  onPick: it => sheet.command('func', it.value, it.n) });
 
 const TABS = [
   {
@@ -154,7 +168,7 @@ const TABS = [
           S('∏', 'Productoria  ( # )', cmd('box', 'prod'))
         ]
       },
-      { label: 'Símbolos', items: [B('greek', 'Griegas', () => paletteDialog('Letras griegas', GREEK_LIST, c => sheet.command('char', c)), 'Letras griegas (o escriba la letra y pulse Ctrl+G)'), B('units', 'Unidades', () => unitsDialog(), 'Insertar unidades')] },
+      { label: 'Símbolos', items: [B('greek', 'Griegas', greekGallery, 'Letras griegas (o escriba la letra y pulse Ctrl+G)'), B('units', 'Unidades', unitsGallery, 'Insertar unidades')] },
       {
         label: 'Constantes', grid: [S('π', 'Pi  (p + Ctrl+G)', cmd('char', 'π')), S('e', 'Número e', cmd('char', 'e')), S('∞', 'Infinito', cmd('char', '∞')), S('g', 'Gravedad (9.807 m/s²)', cmd('char', 'g'))]
       },
@@ -219,7 +233,7 @@ const TABS = [
   },
   {
     name: 'Funciones', groups: [
-      { label: 'Biblioteca', items: [B('fn', 'Todas las funciones', () => functionsDialog(), 'Buscar e insertar una función')] },
+      { label: 'Biblioteca', items: [B('fn', 'Todas las funciones', functionsGallery, 'Buscar e insertar una función')] },
       {
         label: 'Frecuentes', grid: ['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'max', 'min', 'if', 'floor', 'ceil', 'round']
           .map(f => ({ t: 'smt', label: f, action: cmd('func', f, f === 'if' ? 3 : 1) }))
@@ -303,7 +317,7 @@ function button(it) {
   if (it.t === 'big') b.innerHTML = I[it.icon] + `<span>${it.label}</span>`;
   else b.innerHTML = it.label;
   b.addEventListener('mousedown', e => e.preventDefault());
-  b.addEventListener('click', () => { closeFileMenu(); it.action?.(); });
+  b.addEventListener('click', () => { closeFileMenu(); it.action?.(b); });
   return b;
 }
 
@@ -567,6 +581,7 @@ function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 
 // ---------- diálogos ----------
 function openModal(html, onReady) {
+  closeGallery();
   const m = $('#modal');
   const d = m.querySelector('.dlg');
   d.innerHTML = html;
@@ -614,24 +629,6 @@ function matrixDialog() {
     });
 }
 
-function paletteDialog(title, chars, onPick) {
-  openModal(`<h2>${title}</h2><div class="palette">${chars.map(c => `<button>${c}</button>`).join('')}</div><div class="actions"><button class="btn" data-a="no">Cerrar</button></div>`,
-    (d, close) => {
-      d.querySelectorAll('.palette button').forEach(b => b.onclick = () => { close(); onPick(b.textContent); });
-      d.querySelector('[data-a=no]').onclick = close;
-    });
-}
-
-function unitsDialog() {
-  const html = Object.entries(UNITS).map(([cat, us]) =>
-    `<tr><th style="width:150px">${cat}</th><td>${us.map(u => `<button class="btn" style="margin:2px;height:24px;font-family:Cambria Math,serif;color:#00008b" data-u="${u}">${u.replace('^2', '²').replace('^3', '³')}</button>`).join('')}</td></tr>`).join('');
-  openModal(`<h2>Unidades</h2><table>${html}</table><p style="color:#6b7280">Para mostrar un resultado en otra unidad, escríbala en el recuadro que aparece después del resultado.</p><div class="actions"><button class="btn" data-a="no">Cerrar</button></div>`,
-    (d, close) => {
-      d.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { close(); insertUnitText(b.dataset.u); });
-      d.querySelector('[data-a=no]').onclick = close;
-    });
-}
-
 function insertUnitText(u) {
   const e = sheet.ensureMath();
   const [num, den] = u.split('/');
@@ -657,33 +654,6 @@ const FUNCS = {
   'Matrices': [['rows', 'M', 'Número de filas'], ['cols', 'M', 'Número de columnas'], ['identity', 'n', 'Matriz identidad n×n'], ['transp', 'M', 'Transpuesta'], ['det', 'M', 'Determinante'], ['inverse', 'M', 'Inversa'], ['lsolve', 'A, b', 'Resuelve A·x = b'], ['eigenvals', 'M', 'Valores propios'], ['eigenvecs', 'M', 'Vectores propios'], ['trace', 'M', 'Traza'], ['rank', 'M', 'Rango'], ['augment', 'A, B', 'Une matrices lado a lado'], ['stack', 'A, B', 'Une matrices una sobre otra'], ['submatrix', 'M, i1, i2, j1, j2', 'Submatriz']],
   'Resolver': [['root', 'f(x), x, a, b', 'Raíz de f(x) = 0 entre a y b']]
 };
-
-function functionsDialog() {
-  const cats = Object.keys(FUNCS);
-  openModal(`<h2>Funciones</h2><input type="text" id="fn-q" placeholder="Buscar…" style="width:100%;margin-bottom:8px">
-    <div class="fnpick"><div class="cats">${cats.map((c, i) => `<button data-c="${i}">${c}</button>`).join('')}</div><div class="list"></div></div>
-    <div class="actions"><button class="btn" data-a="no">Cerrar</button></div>`,
-    (d, close) => {
-      const list = d.querySelector('.list');
-      const show = items => {
-        list.innerHTML = items.map(([n, a, desc]) => `<button data-f="${n}" data-n="${a.split(',').length}"><b>${n}(${a})</b><span>${desc}</span></button>`).join('');
-        list.querySelectorAll('button').forEach(b => b.onclick = () => { close(); sheet.command('func', b.dataset.f, +b.dataset.n); });
-      };
-      d.querySelectorAll('.cats button').forEach(b => b.onclick = () => {
-        d.querySelectorAll('.cats button').forEach(x => x.classList.toggle('on', x === b));
-        show(FUNCS[cats[+b.dataset.c]]);
-      });
-      d.querySelector('.cats button').click();
-      const q = d.querySelector('#fn-q');
-      q.oninput = () => {
-        const s = q.value.trim().toLowerCase();
-        if (!s) return d.querySelector('.cats button.on').click();
-        show(Object.values(FUNCS).flat().filter(([n, , desc]) => n.includes(s) || desc.toLowerCase().includes(s)));
-      };
-      q.focus();
-      d.querySelector('[data-a=no]').onclick = close;
-    });
-}
 
 function helpDialog() {
   const rows = [
@@ -722,6 +692,7 @@ function aboutDialog() {
 
 // ---------- teclado global ----------
 document.addEventListener('keydown', e => {
+  if (window.galleryOpen) return;
   if (window.modalOpen) { if (e.key === 'Escape') { $('#modal').hidden = true; window.modalOpen = false; } return; }
   if (e.target.closest?.('#ribbon') && e.target.matches('input, select')) return;
   const ctrl = e.ctrlKey || e.metaKey;
