@@ -1683,7 +1683,11 @@ export class Sheet {
       case 'Home': consume(); return ed.home();
       case 'End': consume(); return ed.end();
       case 'Dead':
-        if (e.code === 'BracketLeft' && e.shiftKey) { consume(); return ed.wrap('sup'); }
+      case 'Process':
+        // tecla muerta: se consume siempre (si no, el navegador compone y llega basura).
+        // ^ es tecla muerta en español: Latinoamérica AltGr+{ (Quote), España Shift+` (BracketLeft)
+        consume();
+        if ((e.code === 'Quote' && ctrl && alt) || (e.code === 'BracketLeft' && e.shiftKey) || (e.code === 'Digit6' && e.shiftKey)) return ed.wrap('sup');
         return;
     }
     if (!printable) return;
