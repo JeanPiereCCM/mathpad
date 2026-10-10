@@ -46,6 +46,7 @@ namespace Calcpad.Core
         public double[] Re { get; set; }
         public double[] Im { get; set; }
         public string[] Units { get; set; }
+        public string UnitRem { get; set; }          // resto de unidad que Mathcad añade tras la unidad escrita (m^0.5*s/kg^0.5)
         public List<VisualTrace> Traces { get; set; }
     }
 
@@ -339,20 +340,23 @@ namespace Calcpad.Core
                 else
                 {
                     // Mathcad completa la unidad: un momento mostrado en "tonnef" sale en tonnef·m
-                    var t = Unit.IsConsistent(u, target) ? target : CompleteUnit(u, target)
+                    string rem = null;
+                    var t = Unit.IsConsistent(u, target) ? target : CompleteUnit(u, target, out rem)
                         ?? throw new MathParserException($"The calculated units \"{u.Text}\" are inconsistent with the target units \"{unitText}\".");
                     var f = u.ConvertTo(t);
                     o.Re[k] *= f;
                     if (o.Im is not null) o.Im[k] *= f;
                     o.Units[k] = t.Text;
+                    if (rem is not null) o.UnitRem = rem;
                     continue;
                 }
                 o.Units[k] = target.Text;
             }
         }
 
-        private Unit CompleteUnit(Unit u, Unit target)
+        private Unit CompleteUnit(Unit u, Unit target, out string remainder)
         {
+            remainder = null;
             try
             {
                 var rem = Unit.Divide(u, target, out _, true);
@@ -360,7 +364,9 @@ namespace Calcpad.Core
                 var remText = rem.SystemText("si");
                 var remSi = remText is null ? rem : UnitsParser.Parse(remText, _units, IsUs);
                 var full = Unit.Multiply(target, remSi, out _, true);
-                return full is not null && Unit.IsConsistent(u, full) ? full : null;
+                if (full is null || !Unit.IsConsistent(u, full)) return null;
+                remainder = remSi.Text;
+                return full;
             }
             catch { return null; }
         }

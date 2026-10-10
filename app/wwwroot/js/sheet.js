@@ -595,6 +595,8 @@ export class Sheet {
         u.classList.add('unitrow', 'gap');
         if (!hasUnit) u.classList.add('empty');
         math.append(u);
+        // Mathcad completa la unidad escrita con lo que falta: 694.13 kgf/cm² · m^0.5·s/kg^0.5
+        if (hasUnit && out?.ok && out.unitRem) math.append(m('mo', { class: 'unit' }, '·'), unitNode(out.unitRem, this.styles));
       }
     }
     if (it.some(a => a.k === 'op' && a.v === '→')) this.appendSymbolic(r, math);
