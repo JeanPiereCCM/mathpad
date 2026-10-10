@@ -1,0 +1,35 @@
+# Memoria: diseño a flexión de viga (E.060)
+b := 25cm
+h := 50cm
+r := 6cm
+d := h - r = |cm
+f'c := 210kgf/cm^2
+fy := 4200kgf/cm^2
+φ := 0.9
+β1 := 0.85
+Mu := 12tf*m
+Rn := Mu/(φ*b*d^2) = |kgf/cm^2
+ρ := 0.85*f'c/fy*(1 - sqrt(1 - 2*Rn/(0.85*f'c))) =
+As := ρ*b*d = |cm^2
+a := As*fy/(0.85*f'c*b) = |cm
+φMn := φ*As*fy*(d - a/2) = |tf*m
+φMn/Mu =
+Asmin := max(0.7*sqrt(f'c/(1kgf/cm^2))*1kgf/cm^2/fy*b*d, 14kgf/cm^2/fy*b*d) = |cm^2
+ρb := 0.85*β1*f'c/fy*6000/(6000 + fy/(1kgf/cm^2)) =
+Asmax := 0.75*ρb*b*d = |cm^2
+prog ok :=
+  "Cumple" if Asmin ≤ As ≤ Asmax
+  "No cumple" otherwise
+ok =
+c := a/β1 = |cm
+εs := 0.003*(d - c)/c =
+prog tipo :=
+  "controlada por tracción" if εs ≥ 0.005
+  "transición" else if εs ≥ 0.002
+  "controlada por compresión" otherwise
+tipo =
+Ab := 1.27cm^2
+nb := ceil(As/Ab) =
+Asreal := nb*Ab = |cm^2
+areal := Asreal*fy/(0.85*f'c*b) = |cm
+φMnreal := φ*Asreal*fy*(d - areal/2) = |tf*m

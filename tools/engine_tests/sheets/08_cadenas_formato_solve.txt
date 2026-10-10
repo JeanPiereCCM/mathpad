@@ -1,0 +1,43 @@
+# Cadenas, formato numérico, bloques de solución
+msg := "Cumple"
+msg =
+n1 := 123456.789 =
+n2 := 0.000012345 =
+n3 := 1.5e8 =
+n4 := 6.02e23*1e-20 =
+n5 := 2/3 =
+n6 := 1/7 =
+n7 := 12345678901234 =
+n8 := 1e-8 =
+n9 := 2.5e3*kN = |MN
+solve
+  guess x := 1
+  guess y := 1
+  x + y == 5
+  x - y == 1
+  find(x, y) =
+solve
+  guess a := 1
+  guess b := 1
+  a^2 + b == 7
+  a + b == 5
+  [pa; pb] := find(a, b) =
+pa =
+pb =
+solve
+  guess ka := 1
+  guess kb := 0
+  ka*1 + kb == 1.1
+  ka*2 + kb == 1.9
+  ka*3 + kb == 3.2
+  minerr(ka, kb) =
+solve
+  guess F := 10kN
+  F*2m == 30kN*m
+  find(F) = |kN
+solve
+  guess u := 1
+  guess w := 1
+  u^2 + w^2 == 25
+  w == 2*u - 2
+  find(u, w) =

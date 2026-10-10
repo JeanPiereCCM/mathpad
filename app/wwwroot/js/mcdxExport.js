@@ -31,7 +31,7 @@ const UNITS = new Set(('% ‰ ‱ pcm ppm ppb ppt ppq dag hg kg t kt Mt Gt dg cg
 const UNIT_OUT = {
   g: 'gm', t: 'tonne', tf: 'tonnef', kt: ['tonne', 1000], h: 'hr', d: 'day', w: 'wk', y: 'yr', kmh: 'kph',
   '°': 'deg', dyn: 'dyne', lbm: 'lb', lb_m: 'lb', lb_f: 'lbf', oz_f: 'ozf', kipf: 'kip', kip_f: 'kip',
-  tonf_US: 'tonf', ac: 'acre', Torr: 'torr', gal_US: 'gal', fl_oz_US: 'fl_oz', knot: 'kn',
+  tonf_US: 'tonf', ac: 'acre', ha: 'hectare', Torr: 'torr', gal_US: 'gal', fl_oz_US: 'fl_oz', knot: 'kn',
   Nm: ['N', 'm'], kNm: ['kN', 'm'], Wh: ['W', 'hr'], kWh: ['kW', 'hr'], MWh: ['MW', 'hr'], Ah: ['A', 'hr'], mAh: ['mA', 'hr']
 };
 
@@ -41,12 +41,12 @@ const FN_OUT = { len: 'length', n_rows: 'rows', n_cols: 'cols', trace: 'tr', re:
 const BUILTIN = new Set(('sin cos tan cot sec csc asin acos atan acot asec acsc atan2 sinh cosh tanh coth sech csch asinh acosh atanh acoth ' +
   'ln log exp min max floor ceil round trunc mod gcd lcm sign signum Re Im arg length rows cols last tr rank identity augment stack ' +
   'submatrix lsolve eigenvals eigenvecs eigenvec mean median stdev Stdev var Var sort reverse csort rsort lookup vlookup hlookup match ' +
-  'linterp root polyroots rnd norm1 norm2 norme normi cond1 cond2 conde condi diag geninv cholesky lu qr svd svds matrix range ' +
+  'linterp interp cspline lspline pspline UnitsOf root polyroots rnd norm1 norm2 norme normi cond1 cond2 conde condi diag geninv cholesky lu qr svd svds matrix range ' +
   'Heaviside kronecker erf erfc gamma Gamma beta fft ifft cfft icfft hist concat strlen num2str str2num').split(' '));
 const TRIG = new Set(['sin', 'cos', 'tan', 'cot', 'sec', 'csc']);
 const ATRIG = new Set(['asin', 'acos', 'atan', 'acot', 'asec', 'acsc', 'atan2']);
 const CONSTANTS = new Set(['π', 'e', '∞']);
-const SOLVERS = new Map([['find', 'find'], ['minerr', 'minerr'], ['minimize', 'minimize'], ['maximize', 'maximize']]);
+const SOLVERS = new Map([['find', 'find'], ['minerr', 'minerr'], ['minimize', 'minimize'], ['maximize', 'maximize'], ['root', 'root']]);
 
 const BIN = {
   '∨': [1, 'or'], '∧': [2, 'and'],
@@ -82,7 +82,11 @@ function tokens(items) {
         // u: letras que Mathcad etiquetó como unidad (mcdx.js las marca al importar)
         for (const t of tokenizeChars(head)) {
           const cs = head.slice(t.s, t.e);
-          out.push({ t: t.type, v: cs.map(c => c.v).join(''), u: cs.every(c => c.u) });
+          const v = cs.map(c => c.v).join('');
+          // °C, °F, °R escritos a mano: una sola unidad
+          const prev = out[out.length - 1];
+          if (t.type === 'id' && prev?.t === 'sym' && prev.v === '°' && prev.e === t.s && 'CFR'.includes(v)) { out[out.length - 1] = { t: 'id', v: '°' + v, u: true }; continue; }
+          out.push({ t: t.type, v, u: cs.every(c => c.u), e: t.e });
         }
         if (q < 0) break;
         const close = run.findIndex((c, k) => k > q && c.v === '"');
@@ -109,7 +113,10 @@ class Cx {
     this.opts = opts;
     // defined: variables, funciones y sus parámetros (como sheet.definedNames); vars: solo variables
     this.defined = sheet.definedNames ? sheet.definedNames() : (sheet.defined || new Set());
-    this.vars = sheet.definedVars instanceof Set ? new Set(sheet.definedVars) : new Set(this.defined);
+    // Mathcad es posicional: "4 m" antes de definir m := … es la unidad. Las variables se van
+    // agregando a medida que se exportan las regiones (math()); de entrada solo tablas y bloques de solución.
+    this.vars = new Set();
+    for (const r of sheet.regions || []) if (r.type === 'table') for (const c of r.cols || []) if (c?.name) this.vars.add(c.name);
     // nombres que definen los bloques de solución (valores de prueba y resultados de find/minerr)
     for (const r of sheet.regions || []) {
       if (r.type !== 'solve') continue;
@@ -217,7 +224,12 @@ class Cx {
         // en MathPad con "Grados" sin(30) usa grados; en Mathcad los ángulos son radianes
         const a = A(0);
         const hasAngle = /labels="UNIT"[^>]*>(deg|rad)</.test(a.x);
-        return this.fnApply(this.idXml(out, null, label), [hasAngle ? a : apply('scale', { x: `<ml:parens>${a.x}</ml:parens>` }, this.unit('°'))]);
+        const inDeg = apply('scale', { x: `<ml:parens>${a.x}</ml:parens>` }, this.unit('°'));
+        if (hasAngle) return this.fnApply(this.idXml(out, null, label), [a]);
+        if (a.num) return this.fnApply(this.idXml(out, null, label), [inDeg]);
+        // una variable puede traer ya su ángulo (θ := 30°): se decide en Mathcad con UnitsOf
+        const unitless = apply('equal', this.fnApply(this.idXml('UnitsOf', null, 'FUNCTION'), [a]), { x: '<ml:real>1</ml:real>' });
+        return this.fnApply(this.idXml(out, null, label), [this.fnApply(this.idXml('if', null, 'KEYWORD'), [unitless, inDeg, a])]);
       }
       if (this.deg && ATRIG.has(n)) {
         const f = this.fnApply(this.idXml(out, null, label), args.map(p => this.expr(p)));
@@ -418,6 +430,13 @@ class Cx {
   // ---------- región matemática ----------
   math(r) {
     const items = r.root.items;
+    {
+      // el nombre que define esta región pasa a ser VARIABLE de aquí en adelante
+      const d = items.findIndex(a => a.k === 'op' && a.v === ':=');
+      const t = d > 0 ? tokens(items.slice(0, d)) : [];
+      if (t[0]?.t === 'id') this.vars.add(this.key(t[0].v, t[1]?.t === 'box' && t[1].a.k === 'sub' ? t[1].a.rows.s : null));
+      if (t.length === 1 && t[0].t === 'box' && t[0].a.k === 'mat') for (const n of t[0].a.order) { const c = tokens(t[0].a.rows[n].items); if (c[0]?.t === 'id') this.vars.add(this.key(c[0].v, c[1]?.t === 'box' && c[1].a.k === 'sub' ? c[1].a.rows.s : null)); }
+    }
     if (items.some(a => a.k === 'op' && a.v === '→')) throw new ExportError('evaluación simbólica (→): Mathcad la escribe distinto');
     const last = items[items.length - 1];
     const isEval = !!last && last.k === 'op' && last.v === '=';

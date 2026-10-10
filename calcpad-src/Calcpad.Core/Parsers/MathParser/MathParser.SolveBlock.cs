@@ -443,6 +443,17 @@ namespace Calcpad.Core
                 {
                     x2 = IValue.AsReal((_b?.Invoke() ?? _vb), Exceptions.Items.Limit);
                     var ux2 = x2.Units;
+                    // MathPad: un límite 0 sin unidades toma las del otro (∫ de 0 a L, como en Mathcad)
+                    if (ux1 is null && ux2 is not null && x1.D == 0d)
+                    {
+                        x1 = new RealValue(0d, ux2);
+                        ux1 = ux2;
+                    }
+                    else if (ux2 is null && ux1 is not null && x2.D == 0d)
+                    {
+                        x2 = new RealValue(0d, ux1);
+                        ux2 = ux1;
+                    }
                     if (!Unit.IsConsistent(ux1, ux2))
                         throw Exceptions.InconsistentUnits2(_items[0].Input, Unit.GetText(ux1), Unit.GetText(ux2));
 

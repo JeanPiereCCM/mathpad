@@ -5,10 +5,17 @@ import { controlValue } from './controls.js';
 
 // Nombres de Mathcad que en Calcpad se llaman distinto.
 const FN_MAP = {
-  length: 'len', rows: 'n_rows', cols: 'n_cols', tr: 'trace',
+  length: 'len', rows: 'n_rows', cols: 'n_cols', tr: 'trace', mean: 'average',   // mean de Calcpad es la media geométrica
   identity: 'identity', Re: 're', Im: 'im', arg: 'phase', ceil: 'ceiling',
   augment: 'augment', stack: 'stack', lsolve: 'lsolve', submatrix: 'submatrix'
 };
+
+// Funciones propias de Calcpad que no existen en Mathcad: si el usuario define una variable o función
+// con ese nombre (fact, line, count…) se renombra para el motor (qU_fact), igual en la definición y al usar.
+const CALCPAD_ONLY = new Set(('add adj average clrunits clsolve cmsolve cofactor col column copy cond count cross diag2vec diagonal dot ' +
+  'eigen extract fact fill first fprod getunits hp hprod ift ishp join kprod len line ltriang mandelbrot matmul mcount mfill mfind ' +
+  'mnorm mresize msearch msolve n_cols n_rows order phase product random resize revorder row search setunits size slice slsolve ' +
+  'smsolve spline sqr srss sum sumsq symmetric take timer trace transp unit utriang vec2col vec2diag vec2row vector').split(' '));
 
 const OPS = {
   '+': '+', '−': '-', '·': '*', '×': '*', '/': '/', ':=': '=', '≡': '≡', '<': '<', '>': '>',
@@ -49,16 +56,29 @@ export function tr(items, ctx) {
     if (a.k === 'ch') {
       let j = i;
       while (j < items.length && items[j].k === 'ch') j++;
-      for (const t of tokenizeChars(items.slice(i, j))) {
+      const toks = tokenizeChars(items.slice(i, j));
+      for (let k = 0; k < toks.length; k++) {
+        const t = toks[k];
         let s = items.slice(i + t.s, i + t.e).map(x => x.v).join('');
-        if (t.type === 'sym') s = s === '∞' ? 'inf' : s;
+        if (t.type === 'sym') {
+          s = s === '∞' ? 'inf' : s;
+          // °C, °F, °R escritos a mano: una sola unidad (tokenizeChars separa el símbolo de la letra)
+          const nx = toks[k + 1];
+          if (s === '°' && nx?.type === 'id' && nx.e === t.e + 1 && 'CFR'.includes(items[i + nx.s].v)) {
+            pushOperand(out, '°' + items[i + nx.s].v, 'id');
+            k++;
+            continue;
+          }
+        }
         if (t.type === 'id') {
           s = s.replace(/#/g, 'º').replace(/\./g, '_');
           // unidad de Mathcad con el mismo nombre que una variable (m, s…): literal "1m"
-          const toks = items.slice(i + t.s, i + t.e);
+          const toks2 = items.slice(i + t.s, i + t.e);
           // el gramo de Mathcad (gm): en MathPad g es la gravedad
-          if (toks.every(x => x.u) && s === 'gm') { pushOperand(out, '1g', 'x'); continue; }
-          if (toks.every(x => x.u) && ctx.defined?.has(s)) { pushOperand(out, '1' + s, 'x'); continue; }
+          if (s === 'gm' && !ctx.defined?.has('gm')) { pushOperand(out, '1g', 'x'); continue; }
+          if (toks2.every(x => x.u) && ctx.defined?.has(s)) { pushOperand(out, '1' + s, 'x'); continue; }
+          // nombre de usuario que choca con una función propia de Calcpad (fact, take, line…)
+          if (CALCPAD_ONLY.has(s) && ctx.defined?.has(s)) s = 'qU_' + s;
         }
         pushOperand(out, s, t.type === 'id' ? 'id' : 'num');
       }
@@ -97,6 +117,11 @@ export function tr(items, ctx) {
         }
         if (e === 'T' && (kind === 'matrix' || kind === 'vector' || !ctx.defined?.has('T'))) { l.s = `transp(${l.s})`; l.kind = 'x'; }
         else if ((e === '-1' || e === '(-1)') && (kind === 'matrix' || l.mat)) { l.s = `inverse(${l.s})`; l.kind = 'x'; }
+        else if (/^\d+$/.test(e) && +e >= 2 && (kind === 'matrix' || l.mat)) {
+          // Mathcad: M^n es el producto matricial repetido (Calcpad eleva elemento a elemento)
+          const n = +e, M = l.s;
+          l.s = `(${Array(n).fill(M).join('*')})`; l.kind = 'x';
+        }
         else { l.s = `${l.s}^${simple(e) ? e : `(${e})`}`; l.kind = 'x'; }
         break;
       }
@@ -251,14 +276,67 @@ function callExpr(name, args, ctx) {
     return `$Root{${f} = 0 @ ${x} = ${lo} : ${hi}}`;
   }
   if (name === 'root' && args.length === 2) {
+    // root(f(x), x) de Mathcad: parte del valor de prueba x y llega a la raíz más cercana (secante);
+    // un $Root con horquilla ancha podía dar otra raíz. x vuelve a su valor al terminar.
     const [f, x] = args.map(p => tr(p, ctx));
-    return `$Root{${f} = 0 @ ${x} = ${x} - 1000 : ${x} + 1000}`;
+    const n = ++idxSeq, S = 'qS' + n, A = 'qA' + n, B = 'qB' + n, C = 'qC' + n, FA = 'qFA' + n, FB = 'qFB' + n, I = 'qI' + n;
+    return `$block{${S} = ${x}; ${A} = ${x}; ${B} = ${A} + ${A}*0.001 + (1 - abs(sign(${A})))*0.001; ` +
+      `${x} ← ${A}; ${FA} = (${f}); ${x} ← ${B}; ${FB} = (${f}); ${I} = 0; ` +
+      `$while{${I} < 80 ∧ ${FB} ≠ 0 ∧ ${FB} ≠ ${FA}; ${C} = ${B} - ${FB}*(${B} - ${A})/(${FB} - ${FA}); ${A} ← ${B}; ${FA} ← ${FB}; ${B} ← ${C}; ${x} ← ${B}; ${FB} ← (${f}); ${I} ← ${I} + 1}; ` +
+      `${x} ← ${S}; ${B}}`;
   }
   // Mathcad devuelve los autovectores por columnas (Calcpad, por filas); genvals/genvecs: K·v = λ·M·v
   const A = () => args.map(p => tr(p, ctx));
   if (low === 'eigenvecs') return `transp(eigenvecs(${A().join('; ')}))`;
   if (low === 'genvals' && args.length === 2) { const [k, m] = A(); return `eigenvals(inverse(${m})*${k})`; }
   if (low === 'genvecs' && args.length === 2) { const [k, m] = A(); return `transp(eigenvecs(inverse(${m})*${k}))`; }
+  if (ctx.defined?.has(name)) return `${CALCPAD_ONLY.has(name) ? 'qU_' + name : name}(${args.map(p => tr(p, ctx)).join('; ')})`;
+  // Funciones de Mathcad que Calcpad no tiene (o tiene distintas)
+  if (name === 'log' && args.length === 2) { const [x, b] = A(); return `(ln(${x})/ln(${b}))`; }
+  if (name === 'round' && args.length === 2) { const [x, d] = A(); return `(round((${x})*10^(${d}))/10^(${d}))`; }
+  if (name === 'mod' && args.length === 2) { const [a, b] = A(); return `((${a}) - (${b})*trunc((${a})/(${b})))`; }   // con unidades; signo del primero, como Mathcad
+  if (name === 'last' && args.length === 1) return `(len(${A()[0]}) - ${1 - (ctx.origin || 0)})`;   // Mathcad: índice del último elemento
+  if (name === 'linterp' && args.length === 3) {
+    // interpolación lineal sobre vx (ordenado) con extrapolación en los extremos, como Mathcad
+    const [vx, vy, x] = A();
+    const n = ++idxSeq, X = 'qX' + n, Y = 'qY' + n, x0 = 'qx' + n, k = 'qk' + n;
+    return `$block{${X} = ${vx}; ${Y} = ${vy}; ${x0} = ${x}; ${k} = 1; $while{${k} < len(${X}) - 1 ∧ ${x0} > ${X}.(${k} + 1); ${k} ← ${k} + 1}; ` +
+      `${Y}.(${k}) + (${Y}.(${k} + 1) - ${Y}.(${k}))*(${x0} - ${X}.(${k}))/(${X}.(${k} + 1) - ${X}.(${k}))}`;
+  }
+  if ((name === 'cspline' || name === 'lspline' || name === 'pspline') && args.length === 2) {
+    // segundas derivadas del spline cúbico (sin unidades; interp las repone). Extremos: cspline = cúbicos
+    // (not-a-knot), lspline = lineales (M = 0), pspline = parabólicos (M igual al vecino). Sistema con lsolve.
+    const [vx, vy] = A();
+    const n = ++idxSeq, X = 'qX' + n, Y = 'qY' + n, N = 'qn' + n, M = 'qA' + n, b = 'qb' + n, i = 'qi' + n, h0 = 'qh' + n, h1 = 'qg' + n;
+    let ends;
+    if (name === 'lspline') ends = `${M}.(1; 1) ← 1; ${M}.(${N}; ${N}) ← 1`;
+    else if (name === 'pspline') ends = `${M}.(1; 1) ← 1; ${M}.(1; 2) ← -1; ${M}.(${N}; ${N}) ← 1; ${M}.(${N}; ${N} - 1) ← -1`;
+    else ends = `${M}.(1; 1) ← ${X}.(3) - ${X}.(2); ${M}.(1; 2) ← -(${X}.(3) - ${X}.(1)); ${M}.(1; 3) ← ${X}.(2) - ${X}.(1); ` +
+      `${M}.(${N}; ${N} - 2) ← ${X}.(${N}) - ${X}.(${N} - 1); ${M}.(${N}; ${N} - 1) ← -(${X}.(${N}) - ${X}.(${N} - 2)); ${M}.(${N}; ${N}) ← ${X}.(${N} - 1) - ${X}.(${N} - 2)`;
+    return `$block{${X} = clrunits(${vx}); ${Y} = clrunits(${vy}); ${N} = len(${X}); ${M} = matrix(${N}; ${N}); ${b} = vector(${N}); ${h0} = 0; ${h1} = 0; ${i} = 2; ` +
+      `$while{${i} ≤ ${N} - 1; ${h0} ← ${X}.(${i}) - ${X}.(${i} - 1); ${h1} ← ${X}.(${i} + 1) - ${X}.(${i}); ` +
+      `${M}.(${i}; ${i} - 1) ← ${h0}; ${M}.(${i}; ${i}) ← 2*(${h0} + ${h1}); ${M}.(${i}; ${i} + 1) ← ${h1}; ` +
+      `${b}.(${i}) ← 6*((${Y}.(${i} + 1) - ${Y}.(${i}))/${h1} - (${Y}.(${i}) - ${Y}.(${i} - 1))/${h0}); ${i} ← ${i} + 1}; ${ends}; lsolve(${M}; ${b})}`;
+  }
+  if (name === 'interp' && args.length === 4) {
+    // evaluación del spline (tramo que contiene x; fuera del rango se extiende el tramo extremo, como Mathcad)
+    const [vs, vx, vy, x] = A();
+    const n = ++idxSeq, S = 'qM' + n, X = 'qX' + n, Y = 'qY' + n, U = 'qU' + n, x0 = 'qx' + n, N = 'qn' + n, k = 'qk' + n, h = 'qh' + n, a = 'qa' + n, c = 'qc' + n;
+    return `$block{${S} = ${vs}; ${X} = clrunits(${vx}); ${Y} = clrunits(${vy}); ${U} = getunits(${vy}); ${x0} = (${x})/getunits(${vx}); ${N} = len(${X}); ${k} = 1; ` +
+      `$while{${k} < ${N} - 1 ∧ ${x0} > ${X}.(${k} + 1); ${k} ← ${k} + 1}; ${h} = ${X}.(${k} + 1) - ${X}.(${k}); ${a} = (${X}.(${k} + 1) - ${x0})/${h}; ${c} = (${x0} - ${X}.(${k}))/${h}; ` +
+      `(${a}*${Y}.(${k}) + ${c}*${Y}.(${k} + 1) + ((${a}^3 - ${a})*${S}.(${k}) + (${c}^3 - ${c})*${S}.(${k} + 1))*${h}^2/6)*${U}}`;
+  }
+  if (name === 'polyroots' && args.length === 1) {
+    // raíces reales del polinomio (coeficientes de menor a mayor grado): autovalores de la matriz compañera
+    const n = ++idxSeq, P = 'qP' + n, d = 'qn' + n, M = 'qM' + n, i = 'qi' + n;
+    return `$block{${P} = ${A()[0]}; ${d} = len(${P}) - 1; ${M} = matrix(${d}; ${d}); ${i} = 1; ` +
+      `$while{${i} ≤ ${d}; ${M}.(1; ${i}) ← -${P}.(${d} + 1 - ${i})/${P}.(${d} + 1); ${i} ← ${i} + 1}; ${i} = 2; ` +
+      `$while{${i} ≤ ${d}; ${M}.(${i}; ${i} - 1) ← 1; ${i} ← ${i} + 1}; eigenvals(${M})}`;
+  }
+  if (name === 'submatrix' && args.length === 5 && ctx.origin === 0) {
+    const [m, ...ix] = A();
+    return `submatrix(${m}; ${ix.map(v => `${v} + 1`).join('; ')})`;
+  }
   const n = FN_MAP[name] ?? name;
   return `${n}(${args.map(p => tr(p, ctx)).join('; ')})`;
 }
@@ -400,5 +478,7 @@ function rangeExpr(items, ctx) {
 }
 
 export function unitExpr(items, ctx) {
-  return tr(items, ctx).replace(/\s+/g, '').replace(/\(([^()]*)\)\/\(([^()]*)\)/g, (_, n, d) => `${n}/${/[*/]/.test(d) ? `(${d})` : d}`);
+  // el gramo (gm) sale de tr como "1g"; como unidad del resultado va "(g)": "|g" a secas es la gravedad
+  return tr(items, ctx).replace(/\s+/g, '').replace(/\(([^()]*)\)\/\(([^()]*)\)/g, (_, n, d) => `${n}/${/[*/]/.test(d) ? `(${d})` : d}`)
+    .replace(/(^|[*/(])1g(?=$|[*/)^])/g, '$1(g)');
 }

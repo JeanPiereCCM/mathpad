@@ -1,0 +1,60 @@
+# Unidades, prefijos, conversiones, raíces de unidades, g y gm
+b := 30cm
+h := 60cm
+A := b*h = |cm^2
+A = |m^2
+A = |mm^2
+f'c := 210kgf/cm^2
+fy := 4200kgf/cm^2
+r1 := sqrt(f'c) =
+r2 := sqrt(f'c*1kgf/cm^2) = |kgf/cm^2
+Ec := 15000*sqrt(f'c/(1kgf/cm^2))*1kgf/cm^2 = |MPa
+Ec = |kgf/cm^2
+P := 50kN
+M := P*2m = |kN*m
+M = |tf*m
+M = |kgf*cm
+σ := 2.5tf/m^2 = |kPa
+q := 1.2tf/m
+L := 6m
+Mu := q*L^2/8 = |tf*m
+Mu = |kN*m
+v := 3m/s
+ac := v/(2s) = |m/s^2
+tt := 1.5h = |s
+tt = |min
+p1 := 10MPa = |kgf/cm^2
+p2 := 10MPa = |psi
+p3 := 3000psi = |kgf/cm^2
+l1 := 2.5mm + 1.5cm + 0.2m = |mm
+E := 200GPa
+E = |kgf/cm^2
+E = |ksi
+mass := 500gm = |kg
+mass = |gm
+W := 100kg*g = |N
+W = |kgf
+W = |tf
+Wt := 2.5t*g = |kN
+F := 100lbf = |N
+dens := 2400kg/m^3
+γ := dens*g = |kN/m^3
+γ = |tf/m^3
+I := b*h^3/12 = |cm^4
+I = |m^4
+Sx := I/(h/2) = |cm^3
+EI := E*I = |kN*m^2
+δ := 5*q*L^4/(384*E*I) = |mm
+k := 12*E*I/L^3 = |kN/m
+k = |tf/cm
+ω := sqrt(k/(2.5t)) = |rad/s
+fr := ω/(2π) = |Hz
+Tn := 1/fr = |s
+x1 := 5μm + 2mm = |mm
+m1 := 250mg + 1gm = |gm
+F2 := 2MN = |kN
+F2 = |tf
+pr := 15kN/m^2 = |kgf/m^2
+pr = |MPa
+area2 := 2ha = |m^2
+vol := 3m*2m*1.5m = |mL

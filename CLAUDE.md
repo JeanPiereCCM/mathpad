@@ -87,6 +87,30 @@ MATHPAD/
   los signos de los autovectores son los de dgeev y nuestro hqr2 (JAMA) puede dar una columna con signo
   contrario (numpy reproduce a Mathcad; lo derivado al normalizar coincide).
 
+### Batería del motor contra Mathcad (tools/engine_tests/, 2026-10-09)
+- `powershell -NoProfile -File tools\engine_tests\run.ps1 [-Only 07]` con la vista previa corriendo: hojas en texto
+  (`sheets/*.txt`, sintaxis en build.mjs) → Edge sin ventana calcula/exporta → Mathcad recalcula (COM) → `compare.py`
+  compara valor+unidad en SI y escribe `INFORME.md`. 12 hojas, ~480 regiones: todo igual salvo lo anotado abajo.
+- Calcpad: `mean` es la media GEOMÉTRICA (`average` la aritmética); `degrees` 0 = grados, 1 = radianes;
+  `clrunits(v)` quitaba las unidades del vector original (ahora copia); `fact`, `line`, `count`, `take`… son funciones
+  suyas: un nombre de usuario igual se renombra `qU_x` en translate.js.
+- Emulado en translate.js porque Calcpad no lo tiene o lo hace distinto: `last(v)` (índice), `log(x,b)`, `round(x,n)`,
+  `mod` con unidades, `linterp`, `cspline/lspline/pspline` + `interp` (lsolve), `polyroots` (matriz compañera),
+  `root(f,x)` (secante desde el valor de prueba: `$Root` con horquilla daba otra raíz), `submatrix` (ORIGIN),
+  `M^n` (producto matricial; Calcpad eleva elemento a elemento), `gm` escrito a mano (`1g`; como unidad del resultado
+  `(g)`, porque `|g` solo es la gravedad), `°C` escrito a mano (tokenizeChars separa `°` de `C`).
+- Motor: minerr = mínimos cuadrados SIN pesos (VisualSolver); ∫ de 0 a L acepta el 0 sin unidades (SolveBlock);
+  `|rad/s` sobre 1/s convierte quitando el radián (VisualEvaluator.RadianFree).
+- Programas: un bloque anidado como cuerpo de `if`/`otherwise` se compila en el mismo ámbito con su propia cadena
+  (`qChainN`); antes salía como bloque aparte y `break`/`return` fallaban.
+- Exportar: Mathcad es POSICIONAL (`4 m` antes de `m := …` es la unidad): las variables se agregan región a región;
+  `root` va con rótulo KEYWORD (con FUNCTION Mathcad dice "no definida"); `ha` → `hectare`; en modo grados
+  `sin(x)` → `sin(if(UnitsOf(x)=1, x·°, x))` (x puede traer ya su ángulo).
+- Diferencias que quedan (Mathcad es la referencia): `floor/ceil/round/trunc` con unidades dan error en Mathcad y
+  MathPad los acepta; `(-8)^(1/3)` es complejo en Mathcad y -2 aquí; definir `L` y luego pedir `|L` usa la variable en
+  Mathcad y el litro aquí.
+- La herramienta Bash de Claude convierte `\b` en un retroceso real: regex con `\b` se escriben con Write/PowerShell.
+
 ### Formato .mcdx al exportar (mcdxExport.js; verificado con Mathcad Prime 11 por COM)
 - Sin `docProps/core.xml` (y su relación) `Open()` devuelve null; `Open()` exige ruta larga (no `JEANPI~1`).
 - `Synchronize()` vuelve antes de terminar: esperar o `result.xml` sale "Pending".

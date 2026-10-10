@@ -1,0 +1,12 @@
+# Hoja en modo grados
+!degrees
+sin(30) =
+cos(60) =
+tan(45) =
+asin(0.5) =
+atan(1) =
+sin(30°) =
+θ := 45
+cos(θ) =
+sin(π/6) =
+atan2(1, 1) =

@@ -421,6 +421,8 @@ const idName = n => n.main + (n.sub ? '_' + n.sub : '');
 function assignable(n) {
   if (n.k === 'id' || n.k === 'idx') return true;
   if (n.k === 'call') return n.args.every(a => a.k === 'id');
+  // [x; y] := find(x, y)  (bloque de solución de Mathcad)
+  if (n.k === 'mat') return n.cells.every(c => c && c.k === 'id');
   return false;
 }
 

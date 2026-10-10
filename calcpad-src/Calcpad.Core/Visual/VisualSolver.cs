@@ -169,6 +169,8 @@ namespace Calcpad.Core
             double[] x;
             double resid;
             var fn = (line.Fn ?? "find").ToLowerInvariant();
+            // minerr: mínimos cuadrados sin pesos, como Mathcad (con pesos cambia el óptimo)
+            if (fn == "minerr") foreach (var e in eqs) Array.Fill(e.Scale, 1d);
             if (fn is "maximize" or "minimize")
             {
                 if (string.IsNullOrEmpty(line.Objective)) throw new MathParserException("Use maximize(f, x…) con el nombre de la función.");

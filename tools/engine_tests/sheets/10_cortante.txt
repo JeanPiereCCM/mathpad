@@ -1,0 +1,34 @@
+# Memoria: cortante (E.060) con programa de espaciamiento
+b := 25cm
+d := 44cm
+f'c := 210kgf/cm^2
+fy := 4200kgf/cm^2
+Vu := 18tf
+φv := 0.85
+Vc := 0.53*sqrt(f'c/(1kgf/cm^2))*1kgf/cm^2*b*d = |tf
+Vs := Vu/φv - Vc = |tf
+Av := 2*0.71cm^2 = |cm^2
+Vlim := 1.1*sqrt(f'c/(1kgf/cm^2))*1kgf/cm^2*b*d = |tf
+Vsmax := 2.1*sqrt(f'c/(1kgf/cm^2))*1kgf/cm^2*b*d = |tf
+prog s := = |cm
+  s1 <- Av*fy*d/Vs
+  smax <- d/2 if Vs ≤ Vlim
+  smax <- d/4 otherwise
+  min(s1, smax, 60cm)
+s = |cm
+sred := floor(s/(2.5cm))*2.5cm = |cm
+prog chk :=
+  "OK" if Vs ≤ Vsmax
+  "Aumentar sección" otherwise
+chk =
+Vsreal := Av*fy*d/sred = |tf
+φVn := φv*(Vc + Vsreal) = |tf
+φVn/Vu =
+prog nEst(Lc, s0) :=
+  n <- 0
+  x <- 5cm
+  while x < Lc
+    n <- n + 1
+    x <- x + s0
+  n
+nEst(2m, sred) =

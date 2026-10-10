@@ -1,0 +1,39 @@
+# Memoria: espectro sísmico E.030
+Z := 0.45
+U := 1
+S := 1.05
+TP := 0.6s
+TL := 2s
+R := 8
+prog C(T) :=
+  2.5 if T < TP
+  2.5*TP/T else if T < TL
+  2.5*TP*TL/T^2 otherwise
+C(0.3s) =
+C(1s) =
+C(3s) =
+Sa(T) := Z*U*C(T)*S/R*g
+Sa(0.5s) = |m/s^2
+Sa(1.2s) = |g
+Sa(3s) = |cm/s^2
+i := 0..10
+Tv.i := 0.2s*(i + 1)
+Tv = |s
+Sae.i := Sa(Tv.i)
+Sae = |m/s^2
+Sae.4 = |g
+Sd(T) := Sa(T)*(T/(2*π))^2
+Sd(1s) = |cm
+Sd(2s) = |cm
+ZUCS := Z*U*C(0.8s)*S/R =
+hn := 15m
+CT := 35
+Tn := hn/CT*1s/(1m) = |s
+prog kexp :=
+  1 if Tn ≤ 0.5s
+  0.75 + 0.5*Tn/(1s) else if Tn ≤ 2.5s
+  2 otherwise
+kexp =
+Pe := 1200tf
+V := Z*U*C(Tn)*S/R*Pe = |tf
+V/Pe =

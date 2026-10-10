@@ -1,0 +1,129 @@
+# Programas
+prog clase(x) :=
+  "chico" if x < 10
+  "mediano" else if x < 100
+  "grande" otherwise
+clase(5) =
+clase(50) =
+clase(500) =
+prog fsum(n) :=
+  s <- 0
+  for k in 1..n
+    s <- s + k
+  s
+fsum(10) =
+prog vsum(v) :=
+  s <- 0
+  for e in v
+    s <- s + e
+  s
+vsum([1; 2; 3; 4]) =
+prog fact(n) :=
+  p <- 1
+  k <- n
+  while k > 1
+    p <- p*k
+    k <- k - 1
+  p
+fact(6) =
+prog firstBig(v, lim) :=
+  r <- -1
+  for k in 0..length(v) - 1
+    if v.k > lim
+      r <- k
+      break
+  r
+firstBig([1; 5; 12; 3; 20], 10) =
+prog signo(x) :=
+  return "neg" if x < 0
+  return "cero" if x == 0
+  "pos"
+signo(-2) =
+signo(0) =
+signo(7) =
+prog nested(x, y) :=
+  r <- 0
+  if x > 0
+    r <- 1 if y > 0
+    r <- 2 otherwise
+  else if x == 0
+    r <- 3
+  otherwise
+    r <- 4
+  r
+nested(1, 1) =
+nested(1, -1) =
+nested(0, 5) =
+nested(-3, 5) =
+prog cuenta(n) :=
+  c <- 0
+  for k in 0..n
+    continue if mod(k, 2) == 0
+    c <- c + 1
+  c
+cuenta(10) =
+prog local(x) :=
+  y <- x + 1
+  z <- y*2
+  z - 1
+local(3) =
+prog areaRect(b, h) :=
+  A <- b*h
+  A
+areaRect(30cm, 50cm) = |cm^2
+prog sMax(Vs, d, lim) :=
+  d/2 if Vs ≤ lim
+  d/4 otherwise
+sMax(10tf, 54cm, 20tf) = |cm
+sMax(30tf, 54cm, 20tf) = |cm
+prog sumv(v) :=
+  t <- 0kN
+  for e in v
+    t <- t + e
+  t
+sumv([1kN; 2kN; 3.5kN]) = |kN
+prog pares(n) :=
+  r <- 0
+  for k in 0, 2..n
+    r <- r + k
+  r
+pares(10) =
+prog whileRet(n) :=
+  k <- 0
+  while 1
+    k <- k + 1
+    return k*10 if k ≥ n
+  0
+whileRet(4) =
+dd := 54cm
+prog esp := = |cm
+  s1 <- 30cm
+  s1 <- dd/2 if dd/2 < s1
+  s1
+prog largo(db) :=
+  ld <- 0.075*db*4200/sqrt(210)
+  ld <- 30cm if ld < 30cm
+  ld
+largo(1.27cm) = |cm
+largo(2.54cm) = |cm
+prog maxv(v) :=
+  m <- v.0
+  for k in 1..length(v) - 1
+    m <- v.k if v.k > m
+  m
+maxv([3; 9; 2; 7]) =
+prog fib(n) :=
+  a <- 0
+  b <- 1
+  for k in 1..n
+    t <- a + b
+    a <- b
+    b <- t
+  a
+fib(10) =
+prog clasif(v) :=
+  "neg" if v < 0kN
+  "pequeña" else if v < 10kN
+  "grande" otherwise
+clasif(5kN) =
+clasif(50kN) =

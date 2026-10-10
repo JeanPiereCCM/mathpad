@@ -53,6 +53,7 @@ function value(c, items) {
 }
 
 function body(c, lines) {
+  const Q = c.chain || 'qChain';   // bandera «ya entró una rama» de esta cadena if/else if/otherwise
   for (const items of lines) {
     if (!items.length) continue;
     const loop = items.find(a => a.k === 'for' || a.k === 'while');
@@ -70,29 +71,65 @@ function body(c, lines) {
       // variables de fuera) y la condición de la rama, fijada una vez, apaga todas sus sentencias
       let when;
       if (iIf >= 0) {
-        if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push('qChain ← 0'); c.chainOpen = true; }
+        if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push(`${Q} ← 0`); c.chainOpen = true; }
         when = cond;
         if (iElif >= 0) {
           if (c.elif?.cond !== cond) {
             const f = 'qElif' + (++seq);
-            c.out.push(`${f} = if(qChain ≡ 0 ∧ (${cond}); 1; 0)`);
+            c.out.push(`${f} = if(${Q} ≡ 0 ∧ (${cond}); 1; 0)`);
             c.scope.add(f);
             c.elif = { cond, f };
           }
           when = `${c.elif.f} ≡ 1`;
         }
-      } else when = 'qChain ≡ 0';
+      } else when = `${Q} ≡ 0`;
       const flag = 'qIf' + (++seq);
       c.out.push(`${flag} = if(${when}; 1; 0)`);
       c.scope.add(flag);
       c.guards = [...c.guards, `${flag} ≡ 1`];
       compileLoop(c, loop);
       c.guards = c.guards.filter(g => g !== `${flag} ≡ 1`);
-      if (iIf >= 0) c.out.push(`qChain ← if(${flag} ≡ 1; 1; qChain)`);
+      if (iIf >= 0) c.out.push(`${Q} ← if(${flag} ≡ 1; 1; ${Q})`);
       else c.chainOpen = false;
       continue;
     }
 
+    const nested = head.length === 1 && head[0].k === 'prog' ? head[0] : null;
+    if (nested) {
+      // bloque anidado ("if cond" con cuerpo, "otherwise" con cuerpo, o un bloque suelto): sus líneas se
+      // compilan en el mismo ámbito (comparten variables) bajo la condición de la rama, con su propia cadena
+      const sub = nested.order.map(n => nested.rows[n].items).filter(l => l.length);
+      let when = null;
+      if (iIf >= 0) {
+        if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push(`${Q} ← 0`); c.chainOpen = true; }
+        when = cond;
+        if (iElif >= 0) {
+          if (c.elif?.cond !== cond) {
+            const f = 'qElif' + (++seq);
+            c.out.push(`${f} = if(${Q} ≡ 0 ∧ (${cond}); 1; 0)`);
+            c.scope.add(f);
+            c.elif = { cond, f };
+          }
+          when = `${c.elif.f} ≡ 1`;
+        }
+      } else if (iOther >= 0) when = `${Q} ≡ 0`;
+      const saved = { guards: c.guards, chain: c.chain, chainOpen: c.chainOpen, elif: c.elif };
+      let flag = null;
+      if (when) {
+        flag = 'qIf' + (++seq);
+        c.out.push(`${flag} = if(${when}; 1; 0)`);
+        c.scope.add(flag);
+        c.guards = [...c.guards, `${flag} ≡ 1`];
+      }
+      c.chain = declareFlag(c, 'qChain');
+      c.chainOpen = false;
+      c.elif = null;
+      body(c, sub);
+      c.guards = saved.guards; c.chain = saved.chain; c.chainOpen = saved.chainOpen; c.elif = saved.elif;
+      if (iIf >= 0) c.out.push(`${Q} ← if(${flag} ≡ 1; 1; ${Q})`);
+      else c.chainOpen = false;
+      continue;
+    }
     if (iBrk >= 0 || iCont >= 0) {
       const flag = iBrk >= 0 ? c.brk : c.cont;
       if (!flag) throw new Error(`«${iBrk >= 0 ? 'break' : 'continue'}» solo va dentro de un for o while.`);
@@ -115,14 +152,14 @@ function body(c, lines) {
     const v = value(c, ia >= 0 ? head.slice(ia + 1) : head);
 
     if (iIf >= 0) {
-      if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push('qChain ← 0'); c.chainOpen = true; }
+      if (!c.chainOpen || iElif < 0) { if (!c.chainOpen) c.out.push(`${Q} ← 0`); c.chainOpen = true; }
       const g = guardExpr(c);
       let base = cond;
       if (iElif >= 0) {
         // la condición de la rama se fija una vez: todas sus sentencias corren juntas
         if (c.elif?.cond !== cond) {
           const f = 'qElif' + (++seq);
-          c.out.push(`${f} = if(qChain ≡ 0 ∧ (${cond}); 1; 0)`);
+          c.out.push(`${f} = if(${Q} ≡ 0 ∧ (${cond}); 1; 0)`);
           c.scope.add(f);
           c.elif = { cond, f };
         }
@@ -134,12 +171,12 @@ function body(c, lines) {
         condSet(c, name, when, v);
         condSet(c, 'qRes', when, name);
       } else condSet(c, 'qRes', when, v);
-      c.out.push(`qChain ← if(${when}; 1; qChain)`);
+      c.out.push(`${Q} ← if(${when}; 1; ${Q})`);
       continue;
     }
     if (iOther >= 0) {
       const g = guardExpr(c);
-      const when = g ? `(${g}) ∧ qChain ≡ 0` : 'qChain ≡ 0';
+      const when = g ? `(${g}) ∧ ${Q} ≡ 0` : `${Q} ≡ 0`;
       if (name) {
         if (!c.scope.has(name)) { c.out.push(`${name} = 0`); c.scope.add(name); }
         condSet(c, name, when, v);
@@ -190,7 +227,8 @@ function compileLoop(c, loop) {
   const saved = { brk: c.brk, cont: c.cont };
   c.brk = brk;
   const g0 = [...outerGuards, `${brk} ≡ 0`, ...(c.ret ? [`${c.ret} ≡ 0`] : [])].filter((x, i, a) => a.indexOf(x) === i).map(x => `(${x})`).join(' ∧ ');
-  const inner = { ...c, out: [], guards: [...outerGuards], scope: new Set(c.scope), chainOpen: false, brk };
+  const chain = declareFlag(c, 'qChain');
+  const inner = { ...c, out: [], guards: [...outerGuards], scope: new Set(c.scope), chainOpen: false, brk, chain, elif: null };
   inner.cont = declareFlag(c, 'qCont');
   inner.out.push(`${inner.cont} ← 0`);
   let pre = [], post = [], cond;

@@ -1,0 +1,34 @@
+# Temperaturas y ángulos (radianes por defecto, como Mathcad)
+T1 := 25°C
+T1 = |K
+T2 := 300K = |°C
+T3 := 100°F = |°C
+T4 := 20°C + 15K = |°C
+θ := 30°
+θ = |rad
+θ = |deg
+sin(θ) =
+sin(30°) =
+sin(30deg) =
+cos(π/3) =
+tan(45deg) =
+cos(θ)^2 + sin(θ)^2 =
+asin(0.5) = |deg
+asin(0.5) =
+acos(0.5) = |deg
+atan(1) = |deg
+atan(1) =
+atan2(1, 2) =
+atan2(1, 2) = |deg
+α := atan(3m/4m) = |deg
+φ := 1.2rad = |deg
+sl := atan(1.5m/2m) = |°
+β := 45deg
+Fx := 10kN*cos(β) = |kN
+Fy := 10kN*sin(β) = |kN
+ω2 := 2*π*rad/(1s) = |rad/s
+rev1 := 1rev = |rad
+rev1 = |deg
+sec1 := 1/cos(θ) =
+ang3 := 90° - θ = |°
+sin(ang3) =

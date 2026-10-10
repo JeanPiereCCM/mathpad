@@ -341,7 +341,7 @@ namespace Calcpad.Core
                 {
                     // Mathcad completa la unidad: un momento mostrado en "tonnef" sale en tonnef·m
                     string rem = null;
-                    var t = Unit.IsConsistent(u, target) ? target : CompleteUnit(u, target, out rem)
+                    var t = Unit.IsConsistent(u, target) ? target : RadianFree(u, target, unitText) ?? CompleteUnit(u, target, out rem)
                         ?? throw new MathParserException($"The calculated units \"{u.Text}\" are inconsistent with the target units \"{unitText}\".");
                     var f = u.ConvertTo(t);
                     o.Re[k] *= f;
@@ -352,6 +352,21 @@ namespace Calcpad.Core
                 }
                 o.Units[k] = target.Text;
             }
+        }
+
+        // Mathcad: el radián vale 1. "|rad/s" sobre un valor en 1/s (o "|1/s" sobre rad/s) convierte
+        // quitando el radián y conserva el rótulo pedido.
+        private Unit RadianFree(Unit u, Unit target, string unitText)
+        {
+            if (!unitText.Contains("rad")) return null;
+            var rad = UnitsParser.Parse("rad", _units, IsUs);
+            foreach (var t in new[] { Unit.Divide(target, rad, out _, false), Unit.Multiply(target, rad, out _, false) })
+            {
+                if (t is null || !Unit.IsConsistent(u, t)) continue;
+                var r = new Unit(t) { Text = unitText.Trim() };
+                return r;
+            }
+            return null;
         }
 
         private Unit CompleteUnit(Unit u, Unit target, out string remainder)

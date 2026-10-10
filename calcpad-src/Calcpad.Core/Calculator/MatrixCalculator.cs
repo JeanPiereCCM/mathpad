@@ -528,8 +528,9 @@ namespace Calcpad.Core
                     hp_matrix.Units = units;
                     return hp_matrix;
                 case Vector vec:
-                    vec.SetUnits(units);
-                    return vec;
+                    var vc = vec.Copy();
+                    vc.SetUnits(units);
+                    return vc;
                 case Matrix matrix:
                     matrix.SetUnits(units);
                     return matrix;
@@ -553,8 +554,10 @@ namespace Calcpad.Core
                     hp_matrix.Units = null;
                     return hp_matrix;
                 case Vector vec:
-                    vec.SetUnits(null);
-                    return vec;
+                    // copia: no cambiar el vector original (clrunits(v) dejaba v sin unidades)
+                    var vc = vec.Copy();
+                    vc.SetUnits(null);
+                    return vc;
                 case Matrix matrix:
                     matrix.SetUnits(null);
                     return matrix;
