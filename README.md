@@ -1,61 +1,83 @@
+<div align="center">
+
+<img src="docs/img/logo.png" width="96" alt="Logo de MathPad">
+
 # MathPad
 
-Hoja de cálculo matemática **visual, libre y gratuita** para ingenieros, al estilo de Mathcad Prime.
-Se escribe como en papel —fracciones, raíces, potencias, subíndices, matrices y unidades— y los
-resultados se actualizan solos.
+**Hoja de cálculo matemática visual, libre y gratuita para ingenieros.**
+Escriba las ecuaciones como en papel y vea los resultados al instante, con unidades.
 
-> Estado: versión 0.1.0 (en desarrollo activo). Solo Windows.
+[![Descargar instalador](https://img.shields.io/badge/Descargar-instalador%20para%20Windows-2b5797?style=for-the-badge&logo=windows)](../../releases/latest)
+
+[![Release](https://img.shields.io/github/v/release/JeanPiereCCM/mathpad?label=versi%C3%B3n)](../../releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/JeanPiereCCM/mathpad/total?label=descargas)](../../releases)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%2F11-0078d4)
+![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)
+
+</div>
+
+<p align="center">
+  <img src="docs/img/captura-hoja.jpg" width="49%" alt="Hoja de MathPad con membrete y datos">
+  <img src="docs/img/captura-calculo.jpg" width="49%" alt="Ecuaciones con fracciones, raíces y unidades calculadas">
+</p>
+
+## ¿Qué es?
+
+MathPad es una alternativa libre a Mathcad Prime: regiones sueltas sobre páginas A4, ecuaciones en
+2D (fracciones, raíces, potencias, subíndices, matrices) y unidades en todo el cálculo. Abre y
+guarda hojas `.mcdx` de Mathcad Prime y trae plantillas de ingeniería estructural peruana.
 
 ## Características
 
-- **Regiones sueltas** sobre páginas A4: matemáticas, texto, imágenes, gráficos XY y áreas plegables.
-- **Teclado como Mathcad**: `:` define, `=` evalúa, `/` fracción, `^` potencia, `.` subíndice,
-  `\` raíz, barra espaciadora para agrandar la selección, `Ctrl+G` letras griegas.
-- **Unidades en todo el cálculo** (m, cm, kN, tf, kgf/cm², MPa…). Los resultados salen en SI o en la
-  unidad que escriba después del `=`; también se puede fijar un sistema (SI, USCS, kgf-cm, tf-m…).
-- Funciones propias, programas con `if`/`otherwise`/`for`/`while`, rangos, sumatorias, productos,
-  integrales, derivadas, matrices, `root(f(x), x, a, b)`, interpolación, cálculo simbólico básico.
-- **Abre hojas de Mathcad Prime (`.mcdx`)**: ecuaciones, textos, imágenes, gráficos, áreas y listas
-  desplegables. También **exporta a `.mcdx`**.
-- Exporta a **PDF** y a **Calcpad (`.cpd`)**; importa `.cpd`.
-- **Plantillas** de ingeniería estructural peruana (E.060, E.030): flexión y cortante de vigas,
-  columna corta, longitud de desarrollo, zapata aislada, cortante basal, vibración de 1 GDL,
-  conversión de unidades y memoria de cálculo con membrete.
-- Formato propio de archivo: `.mpad`.
+| | |
+|---|---|
+| ✍️ **Escritura natural** | `:` define, `=` evalúa, `/` fracción, `^` potencia, `.` subíndice, `\` raíz, `Ctrl+G` letras griegas |
+| 📐 **Unidades** | m, cm, kN, tf, kgf/cm², MPa…; resultados en SI, en la unidad que pida tras el `=` o en un sistema (kgf-cm, tf-m, USCS…) |
+| 🧮 **Cálculo** | Funciones propias, programas (`if`, `for`, `while`), rangos, Σ ∏ ∫ d/dx, matrices, `root`, interpolación, simbólico básico |
+| 📊 **Gráficos** | Gráficos XY y áreas plegables |
+| 🔁 **Mathcad** | Abre y exporta `.mcdx` (Mathcad Prime), verificado contra Mathcad |
+| 📄 **Salidas** | PDF, Calcpad (`.cpd`) y formato propio `.mpad` |
+| 🏗️ **Plantillas E.060 / E.030** | Flexión y cortante de vigas, columna corta, longitud de desarrollo, zapata, cortante basal, vibración 1 GDL, memoria de cálculo |
+| 🆓 **Libre** | Licencia MIT, sin cuentas ni anuncios |
 
-## Instalación
+## Descargar
 
-Requisitos: Windows 10/11 con [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
-y WebView2 (ya viene con Windows 11).
+Vaya a [**Releases**](../../releases/latest) y elija:
 
-1. Descargue el `.zip` de la última versión en [Releases](../../releases).
-2. Descomprima en cualquier carpeta.
-3. Ejecute `MathPad.exe`.
+| Archivo | Para quién |
+|---|---|
+| `MathPad-x.y.z-setup.exe` | **Recomendado.** Instalador: accesos directos, asociación de archivos `.mpad` y desinstalador. No requiere instalar .NET. |
+| `MathPad-x.y.z-win-x64.zip` | Versión portátil: descomprima y ejecute `MathPad.exe`. Requiere el [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). |
+
+Requisitos: Windows 10/11 de 64 bits y WebView2 (ya incluido en Windows 11; en Windows 10 se
+descarga de [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/)).
+
+> Windows SmartScreen puede avisar de «editor desconocido» porque el instalador aún no está firmado.
+> Elija *Más información → Ejecutar de todas formas*.
 
 ## Primeros pasos
-
-Ver la [guía de uso](docs/guia-de-uso.md). Ejemplo rápido:
 
 ```
 b : 30 cm        ← defina una variable
 h : 60 cm
 A : b·h
-A =              ← muestra 0.18 m²   (o  A = cm²  →  1800 cm²)
+A =              ← 0.18 m²    (o  A = cm²  →  1800 cm²)
 ```
 
-## Compilar desde el código
+Más en la [guía de uso](docs/guia-de-uso.md).
 
-Ver [docs/compilar.md](docs/compilar.md).
+## Documentación
 
-## Compatibilidad con Mathcad
+- [Guía de uso](docs/guia-de-uso.md)
+- [Compilar desde el código](docs/compilar.md) · [crear el instalador](installer/build.ps1)
+- [Compatibilidad con Mathcad](docs/compatibilidad-mathcad.md)
+- [Cómo contribuir](CONTRIBUTING.md) · [Cambios](CHANGELOG.md)
 
-La importación y exportación de `.mcdx` se verifica contra Mathcad Prime con una batería de hojas
-(12 hojas, ~480 regiones). Resultados y diferencias conocidas en
-[docs/compatibilidad-mathcad.md](docs/compatibilidad-mathcad.md).
+## Ayuda y comunidad
 
-## Contribuir
-
-Ver [CONTRIBUTING.md](CONTRIBUTING.md). Los cambios se registran en [CHANGELOG.md](CHANGELOG.md).
+¿Encontró un error o tiene una idea? Abra un [issue](../../issues/new/choose). Las plantillas
+de cálculo nuevas (otras normas, otros elementos) son muy bienvenidas.
 
 ## Créditos y licencia
 

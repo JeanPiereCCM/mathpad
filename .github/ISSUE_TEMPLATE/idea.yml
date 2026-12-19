@@ -1,0 +1,15 @@
+name: Proponer una mejora o plantilla
+description: Una función nueva, o una plantilla de cálculo (otra norma, otro elemento)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: ¿Qué le gustaría poder hacer?
+    validations:
+      required: true
+  - type: textarea
+    id: ejemplo
+    attributes:
+      label: Ejemplo o referencia
+      description: Una hoja de ejemplo, la norma o el artículo que aplica (no adjunte archivos de Mathcad que no sean suyos).

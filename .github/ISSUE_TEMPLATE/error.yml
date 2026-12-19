@@ -1,0 +1,25 @@
+name: Reportar un error
+description: Algo no calcula, no abre o falla
+labels: [bug]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: ¿Qué pasó?
+      description: Qué esperaba y qué obtuvo. Si puede, adjunte la hoja (.mpad / .mcdx) o pegue las ecuaciones.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+  - type: input
+    id: version
+    attributes:
+      label: Versión de MathPad
+      placeholder: "0.1.0"
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows
+      placeholder: "Windows 11"

@@ -9,3 +9,5 @@ app/wwwroot/_compat.js
 app/wwwroot/_engine_tests.*
 app/wwwroot/_results.json
 __pycache__/
+dist-installer/
+installer/out/
